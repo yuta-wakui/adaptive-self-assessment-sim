@@ -18,13 +18,7 @@ import time
 from typing import List, Dict, Any, Tuple
 
 from adaptive_self_assessment.components.rng import make_selector_seed
-from adaptive_self_assessment.components.selector import (
-    QuestionSelector,
-    compute_importance_order,
-    compute_redundancy_matrix,
-    FIXED_STRATEGIES,
-    ADAPTIVE_STRATEGIES,
-)
+from adaptive_self_assessment.components.selector import prepare_selection, QuestionSelector
 from adaptive_self_assessment.components.model_store import ModelStore
 from adaptive_self_assessment.components.predictor import predict_item_ws2, predict_overall_ws2
 
@@ -93,23 +87,8 @@ def run_ws2_simulation(
     cv_seed = int(app.cv.random_seed)
     selector_strategy = app.selector.strategy
 
-    # scored once per fold from the training data only: a fixed question order for the
-    # fixed-order strategies, or the inter-item mutual information matrix that the adaptive
-    # strategies re-score from at every step
-    importance_order = None
-    redundancy = None
-    if selector_strategy in FIXED_STRATEGIES:
-        importance_order = compute_importance_order(
-            df_train=train_df,
-            item_cols=ca_cols,
-            target_col=ra_col,
-            strategy=selector_strategy,
-        )
-    elif selector_strategy in ADAPTIVE_STRATEGIES:
-        redundancy = compute_redundancy_matrix(
-            df_train=train_df,
-            item_cols=ca_cols,
-        )
+    # Prepare fold-specific selection statistics using training data only.
+    selection = prepare_selection(train_df, ca_cols, ra_col, selector_strategy)
 
     # run simulation for each user in test set
     for _, user in test_df.iterrows():
@@ -131,8 +110,8 @@ def run_ws2_simulation(
         selector = QuestionSelector(
             strategy=selector_strategy,
             seed=seed,
-            importance_order=importance_order,
-            redundancy=redundancy,
+            importance_order=selection.importance_order,
+            redundancy=selection.redundancy,
         )
 
         start_time = time.time()   
