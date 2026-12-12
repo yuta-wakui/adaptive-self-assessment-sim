@@ -1,3 +1,6 @@
+# VsCode:
+.vscode/
+
 # Python:
 __pycache__/
 *.py[codz]
