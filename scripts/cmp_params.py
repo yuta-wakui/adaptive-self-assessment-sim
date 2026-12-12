@@ -28,7 +28,7 @@ def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
 
 def _expand_grid(grid: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    パラメータグリッドを展開して全組み合わせのリストを返す
+    Expand the parameter grid and return all parameter combinations.
     e.g., {"C": [0.1, 1.0], "solver": ["lbfgs", "liblinear"]}  
     -> [{"C": 0.1, "solver": "lbfgs"}, {"C": 0.1, "solver": "liblinear"},
         {"C": 1.0, "solver": "lbfgs"}, {"C": 1.0, "solver": "liblinear"}]
@@ -49,7 +49,7 @@ def _expand_grid(grid: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _merge_params(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
     """
-    baseのパラメータにextraのパラメータを上書きでマージして返す
+    Merge extra parameters into base parameters, overriding existing values, and return the result.
     """
     out = dict(base or {})
     for k, v in extra.items():
