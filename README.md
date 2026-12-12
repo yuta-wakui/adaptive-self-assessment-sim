@@ -266,15 +266,22 @@ pytest tests/unit/test_selector.py -s
 pytest tests/integration/test_sim.py -s
 ```
 
-For regression verification between Git revisions, run from the repository root:
+### Regression verification
+
+Verify that existing simulation results remain unchanged between Git revisions. Set `BASE_REF` to the commit or branch to compare against:
 
 ```bash
-python scripts/check_regression.py --base 2bf062e --head HEAD --output outputs/regression
+BASE_REF=main
+python scripts/check_regression.py --base "$BASE_REF" --head HEAD --output outputs/regression
 ```
 
-The script uses temporary Git worktrees and the same interpreter and input files. By default, it compares SSA and DSA across all six existing strategies, using the same sample configuration for both revisions. It compares summary, fold-level, and respondent-level CSV outputs exactly, excluding response-time columns. The report is saved to `outputs/regression/comparison.csv`. Choose a new output directory for each run. For comparison with revisions predating the SSA/DSA naming migration, the regression script adapts configuration keys and normalizes legacy mode labels only. Existing external configurations and Python imports using WS1/WS2 names must be migrated to SSA/DSA; the public CLI now uses `ssa` and `dsa`.
+By default, the script compares summary, fold-level, and respondent-level CSV outputs across SSA and DSA for all existing strategies, excluding response-time columns. Both revisions use temporary Git worktrees and the same Python interpreter, input data, and experimental settings.
 
-To check an individual configuration, use `--config`, `--modes`, or `--strategies` as appropriate. The sample datasets are intended for functional testing and do not guarantee reproduction of published research results. Reproducing those results requires the corresponding research data, experiment settings, and dependency versions.
+Use `--help` to view available options and specify a new output directory for each run.
+
+## Reproducibility
+
+The sample datasets are intended for functional testing. Reproducing published research results requires the corresponding research data, experimental settings, and dependency versions.
 
 ## License
 
