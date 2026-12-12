@@ -192,29 +192,21 @@ Let $F$ be the full checklist item set, $A$ the set of answered or confidently i
 
 ### Compare strategies
 
-Keep the cross-validation splits, models, thresholds, and random seed fixed while varying the selection strategy:
+Use the dedicated comparison script to evaluate all implemented question selection strategies under the same dataset, cross-validation splits, model settings, confidence thresholds, and random seed:
 
 ```bash
-mkdir -p outputs/configs
-
-for s in random rubric_based_maxrev rubric_based_mrmr \
-         inter_item_relevance_all \
-         inter_item_relevance_unanswered \
-         inter_item_mrmr_unanswered; do
-  python - "$s" <<'PY'
-import sys, yaml
-strategy = sys.argv[1]
-cfg = yaml.safe_load(open("configs/config.yaml", encoding="utf-8"))
-cfg["question_selection"]["strategy"] = strategy
-cfg["results"]["filename_suffix"] = strategy
-with open(f"outputs/configs/{strategy}.yaml", "w", encoding="utf-8") as f:
-    yaml.safe_dump(cfg, f, allow_unicode=True, sort_keys=False)
-PY
-  python scripts/run_adaptive_sim.py --config "outputs/configs/$s.yaml"
-done
+python scripts/cmp_strategies.py --configs configs/config.yaml
 ```
 
-This generates configurations under `outputs/configs/` by changing only `question_selection.strategy` and `results.filename_suffix`. Results are saved separately by strategy under `outputs/results/`.
+To compare only selected strategies, use `--strategies`:
+
+```bash
+python scripts/cmp_strategies.py --configs configs/config.yaml --strategies random rubric_based_maxrev rubric_based_mrmr
+```
+
+Multiple skill configurations can be supplied to `--configs`. The script saves per-skill and combined comparison tables under `outputs/results/cmp_strategies/<timestamp>/`, with one row per skill and strategy in the combined table. Respondent-level logs are saved under `outputs/logs/<mode>/user_logs_strategies/` by default, subject to the logging configuration. Use `--no_user_logs` to disable them.
+
+**Note:** The comparison script currently supports k-fold cross-validation (including stratified k-fold), not Leave-One-Out (LOO). For LOO experiments, use `scripts/run_adaptive_sim.py` with `cv.method: loo` and run each selection strategy separately while keeping the remaining experimental settings fixed.
 
 ## Code structure and extension points
 
