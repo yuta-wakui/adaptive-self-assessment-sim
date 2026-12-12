@@ -247,3 +247,54 @@ pytest tests/integration/test_sim.py -s
 
 ## ライセンス
 MIT License
+
+## コード構成と拡張ポイント
+
+- `scripts/run_adaptive_sim.py`, `scripts/run_non_adaptive_sim.py`: CLI・設定読み込み・交差検証・結果保存
+- `src/adaptive_self_assessment/simulation/adaptive_ws1.py`: WS1（現在の回答のみ）の逐次シミュレーション
+- `src/adaptive_self_assessment/simulation/adaptive_ws2.py`: WS2（過去・現在の回答）の逐次シミュレーション
+- `src/adaptive_self_assessment/simulation/non_adaptive_ws*.py`: 全項目回答の比較基準
+- `src/adaptive_self_assessment/simulation/common.py`: 設定検証と評価指標の集計
+- `src/adaptive_self_assessment/components/selector.py`: 質問選択手法、fold単位の事前統計量
+- `src/adaptive_self_assessment/components/predictor.py`: 未回答項目と総合評価の予測
+- `src/adaptive_self_assessment/components/model_store.py`: モデルのキャッシュ
+- `src/adaptive_self_assessment/components/rng.py`: 回答者・foldごとの質問選択乱数seed
+- `tests/unit/`, `tests/integration/`: 単体・統合テスト
+
+### 質問選択手法の追加場所（Information Gainは未実装）
+
+既存の質問選択では `QuestionSelector.select(C, A)` を呼び出します。`C` は未回答項目、
+`A` は回答済みおよび補完済み項目の **名前** です。現在のAPIには回答値が渡されないため、
+回答パターンに条件付けたInformation Gainを導入する際は、
+`select` の入力に現在の回答値を安全に追加する設計が必要です。
+単純に既存の集合 `A` だけで条件付きIGを計算することはできません。
+
+現在の `prepare_selection(train_df, item_cols, target_col, strategy)` は、
+foldの訓練データだけを使い、既存手法向けの順序または相互情報量行列を1回準備します。
+新手法を追加する際は以下の順序を推奨します。
+
+1. `SelectionStrategy` に新たな値を追加する。
+2. `prepare_selection` で訓練データから必要なモデル・統計量だけを準備する。
+3. `QuestionSelector.select` の入力契約を拡張して回答値を利用可能にする（既存手法の出力は維持）。
+4. `adaptive_ws1.py` と `adaptive_ws2.py` の選択呼び出しで現在の回答値を渡す。
+5. 新手法の単体テストと、同じfold・seed・モデル・閾値での既存手法との比較テストを追加する。
+
+**データリーク防止:** 訓練・検証分割を行ってから質問選択用統計量をfitし、
+検証対象の真の未回答値や正解の総合評価を質問選択に使わないでください。
+既存の6手法は回答値ではなく項目集合または事前順位を使うため、
+現在の実装を回答値条件付きInformation Gainと呼ぶことはできません。
+
+### リファクタリング時の回帰確認
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest
+python scripts/run_adaptive_sim.py --config configs/config.yaml
+python scripts/run_non_adaptive_sim.py --config configs/config.yaml
+```
+
+同一の入力CSV、設定YAML、依存ライブラリ、CV分割および乱数seedで旧版と新版を実行し、
+保存されたCSVの `accuracy_all`、`f1_macro_all`、回答項目数、補完項目数、削減率を比較します。
+質問選択順と補完ログも照合してください。
+`response_time`、タイムスタンプ、保存先パスは非決定的なため値の厳密一致比較から除きます。
+本リポジトリのサンプルデータは動作確認用であり、論文で報告した数値の再現を保証しません。
