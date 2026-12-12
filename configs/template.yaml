@@ -5,7 +5,7 @@
 # --------------------
 # Execution mode
 # --------------------
-mode: "ws1" # ws1 = use data.ws1 / ws2 = use data.ws2
+mode: "ssa" # ssa = use data.ssa / dsa = use data.dsa
 
 # --------------------
 # Data settings
@@ -19,18 +19,18 @@ data:
     - "ignore_col_1"
     - "ignore_col_2"
 
-  # Single-session data (WS1)
-  ws1:
-    input_path: "data/your_ws1.csv" # WS1 data file path (CSV format)
+  # Single-session data (SSA)
+  ssa:
+    input_path: "data/your_ssa.csv" # SSA data file path (CSV format)
     overall_col: "assessment-result" # Overall evaluation column (ground-truth label)
     item_cols: # Checklist item columns (categorical or binary values)
     - "item-1"
     - "item-2"
     - "item-3"
 
-  # Two-session data (WS2)
-  ws2:
-    input_path: "data/your_ws2.csv" # WS2 data file path (CSV format)
+  # Two-session data (DSA)
+  dsa:
+    input_path: "data/your_dsa.csv" # DSA data file path (CSV format)
     current_overall_col: "current-assessment-result" # Current overall evaluation column
     past_overall_col: "past-assessment-result" # Previous overall evaluation column
     past_item_cols:  # Previous checklist item columns (categorical or binary values)

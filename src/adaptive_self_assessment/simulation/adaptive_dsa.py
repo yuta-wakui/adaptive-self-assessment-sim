@@ -1,17 +1,17 @@
 # -*- coding: utf-8 -*-
 
 """
-Simulation module for WS1 (one-session) adaptive self-assessment.
-This module provides functions to run simulations for WS1 adaptive self-assessment.
+Simulation module for DSA (two-session) adaptive self-assessment.
+This module provides functions to run simulations for DSA adaptive self-assessment.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: src/adaptive_self_assessment/simulation/adaptive_ws1.py
+# File: src/adaptive_self_assessment/simulation/adaptive_dsa.py
 # Author: Yuta Wakui
 # Date: 2026-01-29
-# Description: Simulation module for WS1 adaptive self-assessment
+# Description: Simulation module for DSA adaptive self-assessment
 
 import pandas as pd
 import time
@@ -20,7 +20,7 @@ from typing import List, Dict, Any, Tuple
 from adaptive_self_assessment.components.rng import make_selector_seed
 from adaptive_self_assessment.components.selector import prepare_selection, QuestionSelector
 from adaptive_self_assessment.components.model_store import ModelStore
-from adaptive_self_assessment.components.predictor import predict_item_ws1, predict_overall_ws1
+from adaptive_self_assessment.components.predictor import predict_item_dsa, predict_overall_dsa
 
 from adaptive_self_assessment.simulation.common import (
     load_app_config,
@@ -31,14 +31,14 @@ from adaptive_self_assessment.simulation.common import (
     ComplementedItem,
 )
 
-def run_ws1_simulation(
+def run_dsa_simulation(
         train_df: pd.DataFrame,
-        test_df: pd.DataFrame,
+        test_df: pd.DataFrame, 
         cfg: Dict[str, Any],
         fold: int = 0
     ) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
-    run adaptive self-assessment simulation for Ws1.
+    run adaptive self-assessment simulation for DSA
     Parameters:
     -----------
         train_df: pd.DataFrame
@@ -55,27 +55,28 @@ def run_ws1_simulation(
         logs_df: pd.DataFrame
             detailed logs for each user
     """
-
     if cfg is None:
         raise ValueError("config must be provided.")
     if train_df is None or test_df is None:
         raise ValueError("train_df and test_df must be provided.")
-    
+
     # load config settings
     app = load_app_config(cfg)
 
-    RC_THRESHOLD: float = app.thresholds.rc
-    RI_THRESHOLD: float = app.thresholds.ri
+    RC_THRESHOLD = app.thresholds.rc
+    RI_THRESHOLD = app.thresholds.ri
 
-    id_col: str = app.common_data.id_col # user ID
-    skill_name: str = app.common_data.skill_name or "unknown_skill"
-    
-    ra_col: str = app.ws1_data.overall_col # overall score column
-    ca_cols: List[str] = app.ws1_data.item_cols # item columns
+    id_col = app.common_data.id_col
+    skill_name = app.common_data.skill_name or "unknown_skill"
+
+    pra_col = app.dsa_data.past_overall_col
+    pca_cols = app.dsa_data.past_item_cols
+    ra_col = app.dsa_data.current_overall_col
+    ca_cols = app.dsa_data.current_item_cols
 
     # validate columns
-    validate_columns(train_df, [id_col, ra_col] + ca_cols, "train_df")
-    validate_columns(test_df, [id_col, ra_col] + ca_cols, "test_df")
+    validate_columns(train_df, [id_col, pra_col, ra_col] + pca_cols + ca_cols, "train_df")
+    validate_columns(test_df, [id_col, pra_col, ra_col] + pca_cols + ca_cols, "test_df")
 
     # model type (for logging)
     overall_model_type: str = app.overall_model.type
@@ -91,13 +92,16 @@ def run_ws1_simulation(
 
     # run simulation for each user in test set
     for _, user in test_df.iterrows():
-        user_id = user[id_col] # get user ID
+        user_id = user[id_col] # get User ID
+
+        Pra: int = int(user[pra_col]) # past overall score
+        Pca: Dict[str, int] = {c: int(user[c]) for c in pca_cols} # past item scores
 
         C: List[str] = ca_cols.copy() # unanswered items
         Ca: Dict[str, int] = {} # answered or complemented items
 
-        answered_items: List[str] = [] # items actually answered by user
-        complemented_items: List[ComplementedItem] = [] # complemented items: (item, predicted_value, confidence, actual_value)
+        answered_items: List[str] = [] # actually answered items
+        complemented_items: List[ComplementedItem] = [] # complemented items
 
         # per-user selector seed (reproducible)
         seed = make_selector_seed(cv_seed=cv_seed, fold=fold, user_id=user_id)
@@ -110,7 +114,7 @@ def run_ws1_simulation(
             redundancy=selection.redundancy,
         )
 
-        start_time = time.time()  
+        start_time = time.time()   
 
         # repeat until all items are answered or complemented
         while C:
@@ -125,9 +129,11 @@ def run_ws1_simulation(
             answered_items.append(ci) # record answered item
 
             # predict remaining items
-            Rc_preds, Rc_confidences = predict_item_ws1(
+            Rc_preds, Rc_confidences = predict_item_dsa(
+                Pra=Pra,
+                Pca=Pca,
                 Ca=Ca,
-                C=C, 
+                C=C,
                 df_train=train_df,
                 cfg=cfg,
                 fold=fold,
@@ -144,9 +150,11 @@ def run_ws1_simulation(
                     C.remove(item) # remove from unanswered items
                     actual_value = int(user[item]) # get actual value
                     complemented_items.append((item, pred_value, conf, actual_value)) # record complemented information
-        
+                
         # after all items are answered or complemented, predict overall score
-        Ra_pred, Ra_conf = predict_overall_ws1(
+        Ra_pred, Ra_conf = predict_overall_dsa(
+            Pra=Pra,
+            Pca=Pca,
             Ca=Ca,
             df_train=train_df,
             cfg=cfg,
@@ -165,7 +173,7 @@ def run_ws1_simulation(
         # record user log
         user_log = {
             "user_id": user_id,
-            "skill": skill_name,
+            "skill" :skill_name,
             "total_questions": len(ca_cols),
             "num_answered_questions": len(answered_items),
             "num_complemented_questions": len(complemented_items),
@@ -188,9 +196,8 @@ def run_ws1_simulation(
             "cv_seed": cv_seed,
             "fold": fold,
         }
-
         logs.append(user_log)
-
+    
     # convert logs to DataFrame
     logs_df = pd.DataFrame(logs)
 
@@ -209,5 +216,6 @@ def run_ws1_simulation(
         **pred_metrics,
         **log_stats,
     }
-    
+
+    # print(f"[DEBUG][DSA][fold={fold}] model cache size = {len(store.models)}")
     return sim_results, logs_df

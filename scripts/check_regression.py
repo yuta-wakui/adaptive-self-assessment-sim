@@ -32,6 +32,10 @@ def compare_csv(before, after):
     left, right = pd.read_csv(before), pd.read_csv(after)
     if list(left.columns) != list(right.columns):
         raise AssertionError(f"Different columns: {before.name}")
+    # Only normalize the explicitly renamed mode labels. Preserve all other values.
+    for frame in (left, right):
+        if "mode" in frame.columns:
+            frame["mode"] = frame["mode"].replace({"ws1": "ssa", "ws2": "dsa"})
     columns = [c for c in left.columns if c not in TIMING_COLUMNS]
     pd.testing.assert_frame_equal(
         left[columns], right[columns], check_exact=True,
@@ -41,6 +45,12 @@ def compare_csv(before, after):
 def run_case(worktree, cfg, case_dir):
     case_dir.mkdir(parents=True)
     cfg = copy.deepcopy(cfg)
+    # Adapt the canonical configuration to revisions using the legacy names.
+    if (worktree / "src/adaptive_self_assessment/simulation/adaptive_ws1.py").exists():
+        legacy = {"ssa": "ws1", "dsa": "ws2"}
+        cfg["mode"] = legacy[cfg["mode"]]
+        for new, old in legacy.items():
+            cfg["data"][old] = cfg["data"].pop(new)
     cfg["results"].update(save_csv=True, save_fold_results=True,
                           timestamped=False, output_dir=str(case_dir / "results"))
     cfg["logging"].update(save_logs=True, timestamped=False,
@@ -77,8 +87,8 @@ def main():
     parser.add_argument("--head", default="HEAD", help="After revision")
     parser.add_argument("--config", default="configs/config.yaml")
     parser.add_argument("--output", default="outputs/regression")
-    parser.add_argument("--modes", nargs="+", choices=["ws1", "ws2"],
-                        default=["ws1", "ws2"])
+    parser.add_argument("--modes", nargs="+", choices=["ssa", "dsa"],
+                        default=["ssa", "dsa"])
     parser.add_argument("--strategies", nargs="+", choices=STRATEGIES,
                         default=list(STRATEGIES))
     args = parser.parse_args()
@@ -86,6 +96,11 @@ def main():
     revisions = {name: git(root, "rev-parse", "--verify", ref + "^{commit}")
                  for name, ref in (("before", args.base), ("after", args.head))}
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    for old, new in (("ws1", "ssa"), ("ws2", "dsa")):
+        if old in cfg["data"]:
+            if new in cfg["data"]:
+                raise ValueError(f"Ambiguous data configuration: {old} and {new}")
+            cfg["data"][new] = cfg["data"].pop(old)
     # Both revisions must read the exact same input files; resolve paths once.
     for mode in args.modes:
         path = Path(cfg["data"][mode]["input_path"]).resolve(strict=True)

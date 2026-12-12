@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Integration tests for question selection strategies in adaptive simulations.
-This module runs every SelectionStrategy end-to-end through both the WS1 and WS2
+This module runs every SelectionStrategy end-to-end through both the SSA and DSA
 simulations, so that a strategy cannot be added to the selector without also being
 wired into the simulation loop.
 
@@ -12,7 +12,7 @@ Licensed under the MIT License.
 # File: tests/integration/test_strategies.py
 # Author: Yuta Wakui
 # Date: 2026-10-30
-# Description: Integration tests for every question selection strategy (WS1 and WS2)
+# Description: Integration tests for every question selection strategy (SSA and DSA)
 
 import copy
 import os
@@ -24,15 +24,15 @@ import yaml
 from sklearn.model_selection import train_test_split
 
 from adaptive_self_assessment.components.selector import SelectionStrategy
-from adaptive_self_assessment.simulation.adaptive_ws1 import run_ws1_simulation
-from adaptive_self_assessment.simulation.adaptive_ws2 import run_ws2_simulation
+from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
 CFG_PATH = "configs/config.yaml"
 
 # mode -> (simulation function, item column key, overall column key)
 MODES: Dict[str, Tuple[Callable, str, str]] = {
-    "ws1": (run_ws1_simulation, "item_cols", "overall_col"),
-    "ws2": (run_ws2_simulation, "current_item_cols", "current_overall_col"),
+    "ssa": (run_ssa_simulation, "item_cols", "overall_col"),
+    "dsa": (run_dsa_simulation, "current_item_cols", "current_overall_col"),
 }
 
 ALL_STRATEGIES: List[SelectionStrategy] = list(SelectionStrategy)

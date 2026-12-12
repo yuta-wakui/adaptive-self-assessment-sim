@@ -3,13 +3,13 @@
 # ============================================
 
 # Execution mode
-mode: "ws2"  # ws1: single-session data / ws2: two-session data
+mode: "dsa"  # ssa: single-session data / dsa: two-session data
 
 # --------------------
 # Data settings
 # --------------------
 data:
-  # Common settings for both ws1 and ws2
+  # Common settings for both ssa and dsa
   common: 
     skill_name: "sample"  # Skill name to use
     id_col: "user_id"  # User ID column name
@@ -18,9 +18,9 @@ data:
       - "past_reflection_length"
       - "current_reflection_length"
     
-  # Settings for ws1 data
-  ws1:
-    input_path: "data/sample/ws1/ws1_data_sample.csv"  # File path of the ws1 dataset (CSV format)
+  # Settings for ssa data
+  ssa:
+    input_path: "data/sample/ssa/ssa_data_sample.csv"  # File path of the ssa dataset (CSV format)
     overall_col: "overall_score"  # Overall score column
     item_cols:  # List of item score columns
       - "item_1"
@@ -39,9 +39,9 @@ data:
       - "item_14"
       - "item_15"
 
-  # Settings for ws2 data
-  ws2:
-    input_path: "data/sample/ws2/ws2_data_sample.csv"  # File path of the ws2 dataset (CSV format)
+  # Settings for dsa data
+  dsa:
+    input_path: "data/sample/dsa/dsa_data_sample.csv"  # File path of the dsa dataset (CSV format)
     past_overall_col: "past_overall_score"  # Past overall score column
     current_overall_col: "current_overall_score"  # Current overall score column
     past_item_cols:  # List of past item score columns

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Run non-adaptive (baseline) self-assessment simulations.
-This script executes non-adaptive self-assessment simulations for both WS1 and WS2 modes based on the provided configuration file.
+This script executes non-adaptive self-assessment simulations for both SSA and DSA modes based on the provided configuration file.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
@@ -10,7 +10,7 @@ Licensed under the MIT License.
 # File: scripts/run_non_adaptive_sim.py
 # Author: Yuta Wakui
 # Date: 2026-02-14
-# Description: Run non-adaptive self-assessment simulations for WS1 and WS2 based on configuration.
+# Description: Run non-adaptive self-assessment simulations for SSA and DSA based on configuration.
 
 import os
 import pandas as pd
@@ -22,8 +22,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple, Optional
 from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
 
-from adaptive_self_assessment.simulation.non_adaptive_ws1 import run_non_adaptive_ws1_simulation
-from adaptive_self_assessment.simulation.non_adaptive_ws2 import run_non_adaptive_ws2_simulation
+from adaptive_self_assessment.simulation.non_adaptive_ssa import run_non_adaptive_ssa_simulation
+from adaptive_self_assessment.simulation.non_adaptive_dsa import run_non_adaptive_dsa_simulation
 from adaptive_self_assessment.simulation.common import load_app_config, summarize_prediction_metrics, summarize_log_stats
 
 
@@ -89,20 +89,20 @@ def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Option
     cfg = _load_config(config_path)
     app = load_app_config(cfg)
 
-    # execution mode（WS1/WS2)
-    mode: str = str(cfg.get("mode", "ws1")).lower()
-    if mode not in ("ws1", "ws2"):
-        raise ValueError(f"Unsupported mode: {mode} (expected 'ws1' or 'ws2')")
+    # execution mode（SSA/DSA)
+    mode: str = str(cfg.get("mode", "ssa")).lower()
+    if mode not in ("ssa", "dsa"):
+        raise ValueError(f"Unsupported mode: {mode} (expected 'ssa' or 'dsa')")
     
     # choose ws config
-    if mode == "ws1":
-        ws = app.ws1_data
+    if mode == "ssa":
+        ws = app.ssa_data
         ra_col = ws.overall_col
-        sim_fn = run_non_adaptive_ws1_simulation
+        sim_fn = run_non_adaptive_ssa_simulation
     else:
-        ws = app.ws2_data
+        ws = app.dsa_data
         ra_col = ws.current_overall_col
-        sim_fn = run_non_adaptive_ws2_simulation
+        sim_fn = run_non_adaptive_dsa_simulation
 
     # model type
     item_model_type = app.item_model.type
@@ -220,10 +220,10 @@ def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Option
             logs_all = pd.concat(all_logs, ignore_index=True)
         pred_logs = logs_all[["actual_ra", "predicted_ra", "is_confident"]].copy()
 
-        if mode == "ws1":
-            total_q = len(app.ws1_data.item_cols)
+        if mode == "ssa":
+            total_q = len(app.ssa_data.item_cols)
         else:
-            total_q = len(app.ws2_data.current_item_cols)
+            total_q = len(app.dsa_data.current_item_cols)
 
         pred_metrics = summarize_prediction_metrics(pred_logs)
         log_stats = summarize_log_stats(logs_all, total_questions=total_q)

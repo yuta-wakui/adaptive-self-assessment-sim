@@ -15,8 +15,8 @@ python scripts/run_adaptive_sim.py --config configs/config.yaml
 Example output:
 
 ```text
-=== WS2 Simulation Started ===
-input: data/sample/ws2/ws2_data_sample.csv
+=== DSA Simulation Started ===
+input: data/sample/dsa/dsa_data_sample.csv
 skill: sample
 model(item): logistic_regression
 model(overall): logistic_regression
@@ -25,29 +25,29 @@ thresholds: RC=0.9, RI=0.7
 cv: method=kfold, folds=2, stratified=True, seed=42
 Dropped ignore_items columns: ['past_reflection_length', 'current_reflection_length']
 
-==== WS2: sample ====
-csv: data/sample/ws2/ws2_data_sample.csv
+==== DSA: sample ====
+csv: data/sample/dsa/dsa_data_sample.csv
 n_rows: 100, n_cols: 33
 ---- Fold 1/2 ----
 ---- Fold 2/2 ----
 
-=== WS2 Simulation Results ===
+=== DSA Simulation Results ===
 average_answered_questions: 6.91 / 15
 reduction_rate: 53.9%
 accuracy_all: 0.6800
 f1_macro_all: 0.4933
 
-Saved results to: outputs/results/ws2/sim_results/20260916_191804/ws2_results_rc0p9_ri0p7_sample.csv
-Saved fold results to: outputs/results/ws2/sim_results/20260916_191804/ws2_fold_results_rc0p9_ri0p7_sample.csv
-Saved user logs to: outputs/logs/ws2/20260916_191804/ws2_user_logs_rc0p9_ri0p7_sample.csv
+Saved results to: outputs/results/dsa/sim_results/20260916_191804/dsa_results_rc0p9_ri0p7_sample.csv
+Saved fold results to: outputs/results/dsa/sim_results/20260916_191804/dsa_fold_results_rc0p9_ri0p7_sample.csv
+Saved user logs to: outputs/logs/dsa/20260916_191804/dsa_user_logs_rc0p9_ri0p7_sample.csv
 
-=== WS2 Simulation Completed ===
+=== DSA Simulation Completed ===
 ```
 
 ## Features
 
 - Simulation of machine learning-based adaptive self-assessment.
-- Single-session assessment (WS1 / SSA) and dual-session assessment (WS2 / DSA), incorporating previous and current assessment data.
+- Single Self-Assessment (SSA) and Dual Self-Assessment (DSA), incorporating previous and current assessment data.
 - Six question selection strategies, including random selection, Max-Relevance, and mRMR.
 - Sequential imputation of unanswered items based on prediction confidence.
 - Reproducible performance evaluation using cross-validation.
@@ -109,7 +109,7 @@ python scripts/run_adaptive_sim.py --config configs/config.yaml
 The simulation performs cross-validation and prints the results to the console. Example:
 
 ```text
-=== WS2 Simulation Results ===
+=== DSA Simulation Results ===
 average_answered_questions: 6.91 / 15
 reduction_rate: 53.9%
 accuracy_all: 0.6800
@@ -127,7 +127,7 @@ python scripts/run_non_adaptive_sim.py --config configs/config.yaml
 The baseline evaluates prediction performance using all checklist responses. Example:
 
 ```text
-=== WS2 Non-Adaptive Results ===
+=== DSA Non-Adaptive Results ===
 Use all questions:
 accuracy_all: 0.7100
 f1_macro_all: 0.5165
@@ -143,14 +143,14 @@ The framework uses CSV assessment data. Files can be placed anywhere, but the `d
 
 | Section | Parameter | Type | Description |
 | --- | --- | --- | --- |
-| Root | `mode` | string | `ws1`: single-session data; `ws2`: two-session data |
+| Root | `mode` | string | `ssa`: single-session data; `dsa`: two-session data |
 | `data.common` | `skill_name` | string | Target skill name used in logs and outputs |
 | | `id_col` | string | Respondent identifier column |
 | | `ignore_items` | list[string] | Optional columns excluded from evaluation |
-| `data.ws1` | `input_path` | string | Path to the WS1 CSV |
+| `data.ssa` | `input_path` | string | Path to the SSA CSV |
 | | `overall_col` | string | Ground-truth overall evaluation column |
 | | `item_cols` | list[string] | Checklist item columns (categorical or binary values) |
-| `data.ws2` | `input_path` | string | Path to the WS2 CSV |
+| `data.dsa` | `input_path` | string | Path to the DSA CSV |
 | | `past_overall_col` | string | Previous overall evaluation column |
 | | `past_item_cols` | list[string] | Previous checklist item columns |
 | | `current_overall_col` | string | Current overall evaluation column |
@@ -223,8 +223,8 @@ This generates configurations under `outputs/configs/` by changing only `questio
 | `scripts/run_adaptive_sim.py`, `scripts/run_non_adaptive_sim.py` | CLI, configuration loading, cross-validation, and result persistence |
 | `scripts/cmp_strategies.py`, `scripts/cmp_params.py`, `scripts/cmp_thresholds.py` | Experiment comparisons |
 | `scripts/check_regression.py` | Cross-revision regression verification |
-| `simulation/adaptive_ws1.py` | Sequential simulation using current responses |
-| `simulation/adaptive_ws2.py` | Sequential simulation using previous and current responses |
+| `simulation/adaptive_ssa.py` | Sequential simulation using current responses |
+| `simulation/adaptive_dsa.py` | Sequential simulation using previous and current responses |
 | `simulation/non_adaptive_ws*.py` | Full-item assessment baselines |
 | `simulation/common.py` | Configuration validation and metric aggregation |
 | `components/selector.py` | Question selection strategies and fold-level statistics |
@@ -248,7 +248,7 @@ To add a new strategy:
 1. Add a value to `SelectionStrategy`.
 2. Extend `prepare_selection` to prepare any required models or statistics from training data.
 3. Extend the `QuestionSelector.select` input contract to accept response values while preserving existing behavior.
-4. Update the selection calls in `adaptive_ws1.py` and `adaptive_ws2.py` to provide the permitted response values.
+4. Update the selection calls in `adaptive_ssa.py` and `adaptive_dsa.py` to provide the permitted response values.
 5. Add unit tests and compare the new strategy with existing strategies using the same folds, seeds, models, and thresholds.
 
 **Data leakage prevention:** Fit selection statistics or models only after splitting the training and test data. Never expose the test respondent's true unanswered item values or current ground-truth overall evaluation to the selector. When designing a conditional strategy, explicitly distinguish observed responses from imputed values and specify how previous assessment data is used.
@@ -280,7 +280,7 @@ For regression verification between Git revisions, run from the repository root:
 python scripts/check_regression.py --base 2bf062e --head HEAD --output outputs/regression
 ```
 
-The script uses temporary Git worktrees and the same interpreter and input files. By default, it compares WS1 and WS2 across all six existing strategies, using the same sample configuration for both revisions. It compares summary, fold-level, and respondent-level CSV outputs exactly, excluding response-time columns. The report is saved to `outputs/regression/comparison.csv`. Choose a new output directory for each run.
+The script uses temporary Git worktrees and the same interpreter and input files. By default, it compares SSA and DSA across all six existing strategies, using the same sample configuration for both revisions. It compares summary, fold-level, and respondent-level CSV outputs exactly, excluding response-time columns. The report is saved to `outputs/regression/comparison.csv`. Choose a new output directory for each run. For comparison with revisions predating the SSA/DSA naming migration, the regression script adapts configuration keys and normalizes legacy mode labels only. Existing external configurations and Python imports using WS1/WS2 names must be migrated to SSA/DSA; the public CLI now uses `ssa` and `dsa`.
 
 To check an individual configuration, use `--config`, `--modes`, or `--strategies` as appropriate. The sample datasets are intended for functional testing and do not guarantee reproduction of published research results. Reproducing those results requires the corresponding research data, experiment settings, and dependency versions.
 
