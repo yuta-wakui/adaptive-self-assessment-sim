@@ -23,12 +23,12 @@ class DummyEstimator:
 
 def test_model_store_get_returns_none_when_missing():
     store = ModelStore()
-    key = ("ws1", 0, "item_1")
+    key = ("ssa", 0, "item_1")
     assert store.get(key) is None
 
 def test_model_store_set_then_get_returns_same_object():
     store = ModelStore()
-    key = ("ws1", 0, "item_1")
+    key = ("ssa", 0, "item_1")
     model = DummyEstimator()
 
     store.set(key, model)
@@ -36,7 +36,7 @@ def test_model_store_set_then_get_returns_same_object():
 
 def test_model_store_overwrites_existing_key():
     store = ModelStore()
-    key = ("ws1", 0, "item_1")
+    key = ("ssa", 0, "item_1")
     model1 = DummyEstimator()
     model2 = DummyEstimator()
 
@@ -46,8 +46,8 @@ def test_model_store_overwrites_existing_key():
 
 def test_model_store_size_increments_and_clear_resets():
     store = ModelStore()
-    key1 = ("ws1", 0, "item_1")
-    key2 = ("ws1", 0, "item_2")
+    key1 = ("ssa", 0, "item_1")
+    key2 = ("ssa", 0, "item_2")
     model1 = DummyEstimator()
     model2 = DummyEstimator()
 

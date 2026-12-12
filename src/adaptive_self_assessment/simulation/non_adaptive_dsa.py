@@ -1,22 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-Simulation module for WS2 (two-session) non-adaptive self-assessment.
-This module provides functions to run simulations for WS2 non-adaptive self-assessment.
+Simulation module for DSA (two-session) non-adaptive self-assessment.
+This module provides functions to run simulations for DSA non-adaptive self-assessment.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: src/adaptive_self_assessment/simulation/non_adaptive_ws2.py
+# File: src/adaptive_self_assessment/simulation/non_adaptive_dsa.py
 # Author: Yuta Wakui
 # Date: 2026-02-14
-# Description: Simulation module for WS2 non-adaptive self-assessment
+# Description: Simulation module for DSA non-adaptive self-assessment
 import pandas as pd
 import time
 from typing import List, Dict, Any, Tuple
 
 from adaptive_self_assessment.components.model_store import ModelStore
-from adaptive_self_assessment.components.predictor import predict_overall_ws2
+from adaptive_self_assessment.components.predictor import predict_overall_dsa
 from adaptive_self_assessment.simulation.common import (
     load_app_config,
     validate_columns,
@@ -24,14 +24,14 @@ from adaptive_self_assessment.simulation.common import (
     summarize_log_stats,
 )
 
-def run_non_adaptive_ws2_simulation(
+def run_non_adaptive_dsa_simulation(
         train_df: pd.DataFrame,
         test_df: pd.DataFrame,
         cfg: Dict[str, Any],
         fold: int = 0
     ) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
-    run non-adaptive self-assessment simulation for Ws2.
+    run non-adaptive self-assessment simulation for DSA.
     Parameters:
     -----------
         train_df: pd.DataFrame
@@ -62,10 +62,10 @@ def run_non_adaptive_ws2_simulation(
     id_col: str = app.common_data.id_col # user ID
     skill_name: str = app.common_data.skill_name or "unknown_skill"
     
-    pra_col = app.ws2_data.past_overall_col # past overall score column
-    pca_cols = app.ws2_data.past_item_cols # past item columns
-    ra_col = app.ws2_data.current_overall_col # current overall score column
-    ca_cols = app.ws2_data.current_item_cols # current item columns
+    pra_col = app.dsa_data.past_overall_col # past overall score column
+    pca_cols = app.dsa_data.past_item_cols # past item columns
+    ra_col = app.dsa_data.current_overall_col # current overall score column
+    ca_cols = app.dsa_data.current_item_cols # current item columns
 
     # validate columns
     validate_columns(train_df, [id_col, pra_col, ra_col] + pca_cols + ca_cols, "train_df")
@@ -91,7 +91,7 @@ def run_non_adaptive_ws2_simulation(
         start_time = time.time()
 
         # predict overall score using non-adaptive model
-        R_pred, Ra_conf = predict_overall_ws2(
+        R_pred, Ra_conf = predict_overall_dsa(
             Pra=Pra,
             Pca=Pca,
             Ca=Ca,

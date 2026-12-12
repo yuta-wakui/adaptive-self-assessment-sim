@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """
 Integration tests for adaptive self-assessment simulations.
-This module tests the end-to-end functionality of the adaptive self-assessment simulations for both WS1
-and WS2.
+This module tests the end-to-end functionality of the adaptive self-assessment simulations for both SSA
+and DSA.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
@@ -11,7 +11,7 @@ Licensed under the MIT License.
 # File: tests/integration/test_sim.py
 # Author: Yuta Wakui
 # Date: 2026-02-11
-# Description: Integration tests for adaptive self-assessment simulations (WS1 and WS2)
+# Description: Integration tests for adaptive self-assessment simulations (SSA and DSA)
 
 import os
 import yaml
@@ -20,8 +20,8 @@ import pytest
 from sklearn.model_selection import train_test_split
 
 from adaptive_self_assessment.components.selector import SelectionStrategy
-from adaptive_self_assessment.simulation.adaptive_ws1 import run_ws1_simulation
-from adaptive_self_assessment.simulation.adaptive_ws2 import run_ws2_simulation
+from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
 
 def _load_config(config_path = "configs/config.yaml"):
@@ -43,18 +43,18 @@ def _load_config(config_path = "configs/config.yaml"):
     return cfg
 
 @pytest.mark.parametrize(
-    ("ws1_path", "cfg_path"),
+    ("ssa_path", "cfg_path"),
     [
-        ("data/sample/ws1/ws1_data_sample.csv", "configs/config.yaml"),
+        ("data/sample/ssa/ssa_data_sample.csv", "configs/config.yaml"),
     ]
 )
-def test_run_ws1_simulation(ws1_path, cfg_path):
-    print("=== WS1 Simulation Test ===")
+def test_run_ssa_simulation(ssa_path, cfg_path):
+    print("=== SSA Simulation Test ===")
 
     # load data
-    if not os.path.exists(ws1_path):
-        pytest.skip(f"File not found: {ws1_path}")
-    df_ws1 = pd.read_csv(ws1_path)
+    if not os.path.exists(ssa_path):
+        pytest.skip(f"File not found: {ssa_path}")
+    df_ssa = pd.read_csv(ssa_path)
 
     # load config
     if not os.path.exists(cfg_path):
@@ -62,13 +62,13 @@ def test_run_ws1_simulation(ws1_path, cfg_path):
     cfg = _load_config(cfg_path)
 
     # split into train and test sets (80% train, 20% test)
-    df_ws1_train, df_ws1_test = train_test_split(df_ws1, test_size=0.2, random_state=42,shuffle=True)
-    print(f"Training data size: {len(df_ws1_train)}, Test data size: {len(df_ws1_test)}")
+    df_ssa_train, df_ssa_test = train_test_split(df_ssa, test_size=0.2, random_state=42,shuffle=True)
+    print(f"Training data size: {len(df_ssa_train)}, Test data size: {len(df_ssa_test)}")
 
     # run simulation
-    sim_results, logs_df = run_ws1_simulation(
-        train_df=df_ws1_train,
-        test_df=df_ws1_test,
+    sim_results, logs_df = run_ssa_simulation(
+        train_df=df_ssa_train,
+        test_df=df_ssa_test,
         cfg=cfg,
     )
 
@@ -97,21 +97,21 @@ def test_run_ws1_simulation(ws1_path, cfg_path):
 
     assert sim_results["selector_strategy"] in {s.value for s in SelectionStrategy}
 
-    print("WS1 simulation Results: ", sim_results)
+    print("SSA simulation Results: ", sim_results)
 
 @pytest.mark.parametrize(
-    ("ws2_path", "cfg_path"),
+    ("dsa_path", "cfg_path"),
     [
-        ("data/sample/ws2/ws2_data_sample.csv", "configs/config.yaml"),
+        ("data/sample/dsa/dsa_data_sample.csv", "configs/config.yaml"),
     ]
 )
-def test_run_ws2_simulation(ws2_path, cfg_path):
-    print("=== WS2 Simulation Test ===")
+def test_run_dsa_simulation(dsa_path, cfg_path):
+    print("=== DSA Simulation Test ===")
 
     # load data
-    if not os.path.exists(ws2_path):
-        pytest.skip(f"File not found: {ws2_path}")
-    df_ws2 = pd.read_csv(ws2_path)
+    if not os.path.exists(dsa_path):
+        pytest.skip(f"File not found: {dsa_path}")
+    df_dsa = pd.read_csv(dsa_path)
 
     # load config
     if not os.path.exists(cfg_path):
@@ -119,13 +119,13 @@ def test_run_ws2_simulation(ws2_path, cfg_path):
     cfg = _load_config(cfg_path)
 
     # split into train and test sets (80% train, 20% test)
-    df_ws2_train, df_ws2_test = train_test_split(df_ws2, test_size=0.2, random_state=42,shuffle=True)
-    print(f"Training data size: {len(df_ws2_train)}, Test data size: {len(df_ws2_test)}")
+    df_dsa_train, df_dsa_test = train_test_split(df_dsa, test_size=0.2, random_state=42,shuffle=True)
+    print(f"Training data size: {len(df_dsa_train)}, Test data size: {len(df_dsa_test)}")
     
     # run simulation
-    sim_results, logs_df = run_ws2_simulation(
-        train_df=df_ws2_train,
-        test_df=df_ws2_test,
+    sim_results, logs_df = run_dsa_simulation(
+        train_df=df_dsa_train,
+        test_df=df_dsa_test,
         cfg=cfg,
     )
 
@@ -154,7 +154,7 @@ def test_run_ws2_simulation(ws2_path, cfg_path):
 
     assert sim_results["selector_strategy"] in {s.value for s in SelectionStrategy}
     
-    print("WS2 simulation Results: ", sim_results)
+    print("DSA simulation Results: ", sim_results)
 
 # ---------------------------------------------------------------------------
 # Every selection strategy, end to end
@@ -192,19 +192,19 @@ def _load_sample(mode, test_size=0.1):
 
 
 def _run(mode, cfg, train_df, test_df, fold=0):
-    sim_fn = run_ws1_simulation if mode == "ws1" else run_ws2_simulation
+    sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
     return sim_fn(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
 
 
 def _item_cols(cfg, mode):
     ws = cfg["data"][mode]
-    return ws["item_cols"] if mode == "ws1" else ws["current_item_cols"]
+    return ws["item_cols"] if mode == "ssa" else ws["current_item_cols"]
 
 
-@pytest.mark.parametrize("mode", ["ws1", "ws2"])
+@pytest.mark.parametrize("mode", ["ssa", "dsa"])
 @pytest.mark.parametrize("strategy", ALL_STRATEGIES)
 def test_all_strategies_run_under_identical_settings(mode, strategy):
-    """Smoke test: every strategy completes on WS1 and WS2 with the same fold and config."""
+    """Smoke test: every strategy completes on SSA and DSA with the same fold and config."""
     cfg, train_df, test_df = _load_sample(mode)
     item_cols = _item_cols(cfg, mode)
 
@@ -236,7 +236,7 @@ def test_all_strategies_run_under_identical_settings(mode, strategy):
     assert rr is not None and 0.0 <= float(rr) <= 1.0
 
 
-@pytest.mark.parametrize("mode", ["ws1", "ws2"])
+@pytest.mark.parametrize("mode", ["ssa", "dsa"])
 @pytest.mark.parametrize("strategy", ALL_STRATEGIES)
 def test_all_strategies_are_reproducible(mode, strategy):
     """The same seed and the same input must reproduce the same run."""
@@ -253,7 +253,7 @@ def test_all_strategies_are_reproducible(mode, strategy):
         assert list(first_logs[col]) == list(second_logs[col])
 
 
-@pytest.mark.parametrize("mode", ["ws1", "ws2"])
+@pytest.mark.parametrize("mode", ["ssa", "dsa"])
 @pytest.mark.parametrize("strategy", ALL_STRATEGIES)
 def test_test_rubric_labels_do_not_leak_into_the_run(mode, strategy):
     """Rewriting the test respondents' rubric labels must not change the simulation.
@@ -264,7 +264,7 @@ def test_test_rubric_labels_do_not_leak_into_the_run(mode, strategy):
     """
     cfg, train_df, test_df = _load_sample(mode, test_size=0.05)
     run_cfg = _with_strategy(cfg, strategy)
-    ra_col = cfg["data"][mode]["overall_col" if mode == "ws1" else "current_overall_col"]
+    ra_col = cfg["data"][mode]["overall_col" if mode == "ssa" else "current_overall_col"]
 
     baseline_results, baseline_logs = _run(mode, run_cfg, train_df, test_df)
 

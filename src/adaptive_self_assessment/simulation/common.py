@@ -67,15 +67,15 @@ class CommonDataConfig:
     ignore_items: List[str] = field(default_factory=list)
 
 @dataclass(frozen=True)
-class WS1DataConfig:
-    """Data configuration settings specific to WS1."""
+class SSADataConfig:
+    """Data configuration settings specific to SSA."""
     input_path: str = ""
     overall_col: str = "" 
     item_cols: List[str] = field(default_factory=list)
 
 @dataclass(frozen=True)
-class WS2DataConfig:
-    """Data configuration settings specific to WS2."""
+class DSADataConfig:
+    """Data configuration settings specific to DSA."""
     input_path: str = ""
     past_overall_col: str = ""
     past_item_cols: List[str] = field(default_factory=list)
@@ -95,8 +95,8 @@ class AppConfig:
     item_model: ModelConfig = field(default_factory=ModelConfig)
     overall_model: ModelConfig = field(default_factory=ModelConfig)
     common_data: CommonDataConfig = field(default_factory=CommonDataConfig)
-    ws1_data: WS1DataConfig = field(default_factory=WS1DataConfig)
-    ws2_data: WS2DataConfig = field(default_factory=WS2DataConfig)
+    ssa_data: SSADataConfig = field(default_factory=SSADataConfig)
+    dsa_data: DSADataConfig = field(default_factory=DSADataConfig)
     selector: SelectionConfig = field(default_factory=SelectionConfig)
 
 # ----------------------------
@@ -113,21 +113,21 @@ def validate_cv_config(cv: CVConfig) -> None:
     if cv.method == "kfold" and cv.folds <= 1:
         raise ValueError(f"cv.folds must be >= 2: {cv.folds}")
 
-def validate_ws1_config(ws1: WS1DataConfig) -> None:
-    if not ws1.overall_col:
-        raise ValueError("data.ws1.overall_col must be provided.")
-    if not ws1.item_cols:
-        raise ValueError("data.ws1.item_cols must be a non-empty list.")
+def validate_ssa_config(ssa: SSADataConfig) -> None:
+    if not ssa.overall_col:
+        raise ValueError("data.ssa.overall_col must be provided.")
+    if not ssa.item_cols:
+        raise ValueError("data.ssa.item_cols must be a non-empty list.")
 
-def validate_ws2_config(ws2: WS2DataConfig) -> None:
-    if not ws2.past_overall_col:
-        raise ValueError("data.ws2.past_overall_col must be provided.")
-    if not ws2.past_item_cols:
-        raise ValueError("data.ws2.past_item_cols must be a non-empty list.")
-    if not ws2.current_overall_col:
-        raise ValueError("data.ws2.current_overall_col must be provided.")
-    if not ws2.current_item_cols:
-        raise ValueError("data.ws2.current_item_cols must be a non-empty list.")
+def validate_dsa_config(dsa: DSADataConfig) -> None:
+    if not dsa.past_overall_col:
+        raise ValueError("data.dsa.past_overall_col must be provided.")
+    if not dsa.past_item_cols:
+        raise ValueError("data.dsa.past_item_cols must be a non-empty list.")
+    if not dsa.current_overall_col:
+        raise ValueError("data.dsa.current_overall_col must be provided.")
+    if not dsa.current_item_cols:
+        raise ValueError("data.dsa.current_item_cols must be a non-empty list.")
 
 # ----------------------------
 # Loaders
@@ -184,26 +184,26 @@ def load_common_data_config(cfg: Dict[str, Any]) -> CommonDataConfig:
         ignore_items=[str(x) for x in ignore],
     )
 
-def load_ws1_data_config(cfg: Dict[str, Any]) -> WS1DataConfig:
-    ws1 = (cfg.get("data", {}) or {}).get("ws1", {}) or {}
-    out = WS1DataConfig(
-        input_path=str(ws1.get("input_path", "")),
-        overall_col=str(ws1.get("overall_col", "")),
-        item_cols=[str(x) for x in ws1.get("item_cols", []) or []],
+def load_ssa_data_config(cfg: Dict[str, Any]) -> SSADataConfig:
+    ssa = (cfg.get("data", {}) or {}).get("ssa", {}) or {}
+    out = SSADataConfig(
+        input_path=str(ssa.get("input_path", "")),
+        overall_col=str(ssa.get("overall_col", "")),
+        item_cols=[str(x) for x in ssa.get("item_cols", []) or []],
     )
-    validate_ws1_config(out)
+    validate_ssa_config(out)
     return out
 
-def load_ws2_data_config(cfg: Dict[str, Any]) -> WS2DataConfig:
-    ws2 = (cfg.get("data", {}) or {}).get("ws2", {}) or {}
-    out = WS2DataConfig(
-        input_path=str(ws2.get("input_path", "")),
-        past_overall_col=str(ws2.get("past_overall_col", "")),
-        past_item_cols=[str(x) for x in ws2.get("past_item_cols", []) or []],
-        current_overall_col=str(ws2.get("current_overall_col", "")),
-        current_item_cols=[str(x) for x in ws2.get("current_item_cols", []) or []],
+def load_dsa_data_config(cfg: Dict[str, Any]) -> DSADataConfig:
+    dsa = (cfg.get("data", {}) or {}).get("dsa", {}) or {}
+    out = DSADataConfig(
+        input_path=str(dsa.get("input_path", "")),
+        past_overall_col=str(dsa.get("past_overall_col", "")),
+        past_item_cols=[str(x) for x in dsa.get("past_item_cols", []) or []],
+        current_overall_col=str(dsa.get("current_overall_col", "")),
+        current_item_cols=[str(x) for x in dsa.get("current_item_cols", []) or []],
     )
-    validate_ws2_config(out)
+    validate_dsa_config(out)
     return out
 
 def load_selector_config(cfg: Dict[str, Any]) -> SelectionConfig:
@@ -235,8 +235,8 @@ def load_app_config(cfg: Dict[str, Any]) -> AppConfig:
         item_model=load_model_config(cfg, "item_model"),
         overall_model=load_model_config(cfg, "overall_model"),
         common_data=load_common_data_config(cfg),
-        ws1_data=load_ws1_data_config(cfg),
-        ws2_data=load_ws2_data_config(cfg),
+        ssa_data=load_ssa_data_config(cfg),
+        dsa_data=load_dsa_data_config(cfg),
         selector=load_selector_config(cfg),
     )
 

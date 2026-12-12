@@ -1,23 +1,23 @@
 # -*- coding: utf-8 -*-
 """
-Simulation module for WS1 (one-session) non-adaptive self-assessment.
-This module provides functions to run simulations for WS1 non-adaptive self-assessment.
+Simulation module for SSA (one-session) non-adaptive self-assessment.
+This module provides functions to run simulations for SSA non-adaptive self-assessment.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: src/adaptive_self_assessment/simulation/non_adaptive_ws1.py
+# File: src/adaptive_self_assessment/simulation/non_adaptive_ssa.py
 # Author: Yuta Wakui
 # Date: 2026-02-14
-# Description: Simulation module for WS1 non-adaptive self-assessment
+# Description: Simulation module for SSA non-adaptive self-assessment
 
 import pandas as pd
 import time
 from typing import List, Dict, Any, Tuple
 
 from adaptive_self_assessment.components.model_store import ModelStore
-from adaptive_self_assessment.components.predictor import predict_overall_ws1
+from adaptive_self_assessment.components.predictor import predict_overall_ssa
 from adaptive_self_assessment.simulation.common import (
     load_app_config,
     validate_columns,
@@ -25,14 +25,14 @@ from adaptive_self_assessment.simulation.common import (
     summarize_log_stats,
 )
 
-def run_non_adaptive_ws1_simulation(
+def run_non_adaptive_ssa_simulation(
         train_df: pd.DataFrame,
         test_df: pd.DataFrame,
         cfg: Dict[str, Any],
         fold: int = 0
     ) -> Tuple[Dict[str, Any], pd.DataFrame]:
     """
-    run non-adaptive self-assessment simulation for Ws1.
+    run non-adaptive self-assessment simulation for SSA.
     Parameters:
     -----------
         train_df: pd.DataFrame
@@ -63,8 +63,8 @@ def run_non_adaptive_ws1_simulation(
     id_col: str = app.common_data.id_col # user ID
     skill_name: str = app.common_data.skill_name or "unknown_skill"
     
-    ra_col: str = app.ws1_data.overall_col # overall score column
-    ca_cols: List[str] = app.ws1_data.item_cols # item columns
+    ra_col: str = app.ssa_data.overall_col # overall score column
+    ca_cols: List[str] = app.ssa_data.item_cols # item columns
 
     # validate columns
     validate_columns(train_df, [id_col, ra_col] + ca_cols, "train_df")
@@ -88,7 +88,7 @@ def run_non_adaptive_ws1_simulation(
         start_time = time.time()
 
         # predict overall score using non-adaptive model
-        R_pred, Ra_conf = predict_overall_ws1(
+        R_pred, Ra_conf = predict_overall_ssa(
             Ca=Ca,
             df_train=train_df,
             cfg=cfg,

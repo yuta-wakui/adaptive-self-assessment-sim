@@ -1,24 +1,22 @@
 # adaptive-self-assessment-sim
-少ない質問数で評価精度を保つ ー 機械学習による適応型自己評価シミュレーションのフレームワーク
 
-大量の質問に対する回答負担を軽減するため、
-回答パターンに応じて質問を選択し、
-未回答項目を機械学習で補完して評価結果を推定します。
+A machine learning-based simulation framework for adaptive self-assessment that aims to reduce the number of questions while maintaining evaluation performance.
 
-本フレームワークにより、「すべての質問に答えなくても同じ評価ができるか？」を検証できます。
+The framework selects checklist items, sequentially imputes unanswered items using machine learning, and predicts the overall evaluation. It supports research on educational assessment, questionnaire design, and self-assessment systems.
 
-教育評価・アンケート設計・自己評価システムの研究および設計検討に利用できます。
+## Demo
 
-## デモ
-サンプルデータでシミュレーションを実行できます。
+Run a simulation using the included sample data:
+
 ```bash
 python scripts/run_adaptive_sim.py --config configs/config.yaml
 ```
 
-実行例：
+Example output:
+
 ```text
-=== WS2 Simulation Started ===
-input: data/sample/ws2/ws2_data_sample.csv
+=== DSA Simulation Started ===
+input: data/sample/dsa/dsa_data_sample.csv
 skill: sample
 model(item): logistic_regression
 model(overall): logistic_regression
@@ -27,181 +25,174 @@ thresholds: RC=0.9, RI=0.7
 cv: method=kfold, folds=2, stratified=True, seed=42
 Dropped ignore_items columns: ['past_reflection_length', 'current_reflection_length']
 
-==== WS2: sample ====
-csv: data/sample/ws2/ws2_data_sample.csv
+==== DSA: sample ====
+csv: data/sample/dsa/dsa_data_sample.csv
 n_rows: 100, n_cols: 33
 ---- Fold 1/2 ----
 ---- Fold 2/2 ----
 
-=== WS2 Simulation Results ===
+=== DSA Simulation Results ===
 average_answered_questions: 6.91 / 15
 reduction_rate: 53.9%
 accuracy_all: 0.6800
 f1_macro_all: 0.4933
 
-Saved results to: outputs/results/ws2/sim_results/20260916_191804/ws2_results_rc0p9_ri0p7_sample.csv
-Saved fold results to: outputs/results/ws2/sim_results/20260916_191804/ws2_fold_results_rc0p9_ri0p7_sample.csv
-Saved user logs to: outputs/logs/ws2/20260916_191804/ws2_user_logs_rc0p9_ri0p7_sample.csv
+Saved results to: outputs/results/dsa/sim_results/20260916_191804/dsa_results_rc0p9_ri0p7_sample.csv
+Saved fold results to: outputs/results/dsa/sim_results/20260916_191804/dsa_fold_results_rc0p9_ri0p7_sample.csv
+Saved user logs to: outputs/logs/dsa/20260916_191804/dsa_user_logs_rc0p9_ri0p7_sample.csv
 
-=== WS2 Simulation Completed ===
+=== DSA Simulation Completed ===
 ```
 
-## 特徴
-- 機械学習による適応型自己評価アルゴリズムのシミュレーション環境
-- 単回評価（WS1）と継続評価（WS2；過去＋現在）に対応
-- 回答パターンに応じた質問選択戦略に対応（ランダム選択・Max-Relevance・mRMR）
-- 未回答項目を信頼度に基づいて逐次補完
-- Cross-validationによる再現性のある性能評価
-- YAML設定のみで実験条件・モデル・閾値を変更可能
-- 全項目回答（非適応型）との比較により質問削減率と精度のトレードを検証可能
+## Features
 
-## インストール
+- Simulation of machine learning-based adaptive self-assessment.
+- Single Self-Assessment (SSA) and Dual Self-Assessment (DSA), incorporating previous and current assessment data.
+- Six question selection strategies, including random selection, Max-Relevance, and mRMR.
+- Sequential imputation of unanswered items based on prediction confidence.
+- Reproducible performance evaluation using cross-validation.
+- YAML-based configuration of experiment settings, models, and thresholds.
+- Comparison with full-item assessment to evaluate the trade-off between question reduction and prediction performance.
 
-### 前提条件
-- Python 3.10 以上
+## Installation
+
+### Requirements
+
+- Python 3.10 or later
 - pip
 
-### インストール手順
+### Setup
+
 ```bash
-# 1. リポジトリをクローン
+# 1. Clone the repository
 git clone https://github.com/yuta-wakui/adaptive-self-assessment-sim.git
 
-# 2. ディレクトリ移動
+# 2. Enter the repository
 cd adaptive-self-assessment-sim
 
-# 3. 仮想環境の作成
+# 3. Create a virtual environment
 python -m venv venv
 
-# 4. 仮想環境の有効化
+# 4. Activate the virtual environment
 source venv/bin/activate # macOS / Linux
 venv\Scripts\activate # Windows
 
-# 5. パッケージをインストール
+# 5. Install the package
 pip install -e .
 ```
 
-### インストール確認
+Verify the installation:
+
 ```bash
 python -c "import adaptive_self_assessment; print('OK')"
 ```
 
-### （任意）テスト用依存関係
-テストを実行する場合：
+For development and testing:
+
 ```bash
-pip install pytest
-pytest
+python -m pip install -e ".[dev]"
+python -m pytest
 ```
 
-## 使用方法
+## Usage
 
-### 1. 設定ファイルを確認
-サンプル設定ファイルをそのまま使用できます。
+### 1. Configure the experiment
 
-`configs/config.yaml`
+Use the sample configuration at `configs/config.yaml` or copy [configs/template.yaml](configs/template.yaml) to create a custom configuration.
 
-### 2. 適応型自己評価シミュレーションの実行
+### 2. Run adaptive self-assessment
+
 ```bash
 python scripts/run_adaptive_sim.py --config configs/config.yaml
 ```
 
-実行するとクロスバリデーションによるシミュレーションが行われ、
-結果がコンソールに表示されます。
+The simulation performs cross-validation and prints the results to the console. Example:
 
-出力例：
 ```text
-=== WS2 Simulation Results ===
+=== DSA Simulation Results ===
 average_answered_questions: 6.91 / 15
 reduction_rate: 53.9%
 accuracy_all: 0.6800
 f1_macro_all: 0.4933
 ```
 
-また、結果ファイルは以下に保存されます：
-```bash
-outputs/results/
-outputs/logs/
-```
+Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled.
 
-### 3. 非適応（ベースライン）との比較
+### 3. Run the non-adaptive baseline
+
 ```bash
 python scripts/run_non_adaptive_sim.py --config configs/config.yaml
 ```
 
-これにより「全項目回答」との性能比較が可能です。
+The baseline evaluates prediction performance using all checklist responses. Example:
 
-出力例：
 ```text
-=== WS2 Non-Adaptive Results ===
+=== DSA Non-Adaptive Results ===
 Use all questions:
 accuracy_all: 0.7100
 f1_macro_all: 0.5165
 ```
 
-## シミュレーション設定
-### データセット配置
-本フレームワークではCSV形式の評価データを使用します。
+## Simulation configuration
 
-データは任意の場所に配置できますが、管理しやすさの観点から`data/`ディレクトリに置くことを推奨します。
+### Dataset placement
 
-### 実験設定（YAMLファイル）
-シミュレーションの挙動はYAMLファイルで制御します。
+The framework uses CSV assessment data. Files can be placed anywhere, but the `data/` directory is recommended. See [data/README.md](data/README.md) for dataset documentation.
 
-まずはテンプレートをコピーして使用してください。（[configs/template.yaml](configs/template.yaml)）
+### YAML parameters
 
-各パラメータの役割は以下の通りです。
-
-### configパラメータ一覧
-
-| セクション                 | パラメータ                 | 型            | 説明                                       |
-| --------------------- | --------------------- | ------------ | ---------------------------------------- |
-| `mode`                | `ws1 / ws2`           | string       | 使用するデータ形式を指定（`ws1`: 単回評価 / `ws2`: 継続評価）  |
-| `data.common`         | `skill_name`          | string       | 評価対象スキル名（ログ・出力に使用）                       |
-|                       | `id_col`              | string       | 評価対象者の識別子列名                              |
-|                       | `ignore_items`        | list[string] | 評価に使用しない列名のリスト（任意）                       |
-| `data.ws1`            | `input_path`          | string       | WS1用CSVデータのパス                            |
-|                       | `overall_col`         | string       | 総合評価の正解ラベル列                              |
-|                       | `item_cols`           | list[string] | 質問項目列（カテゴリ値または0/1を想定）                    |
-| `data.ws2`            | `input_path`          | string       | WS2用CSVデータのパス                            |
-|                       | `past_overall_col`    | string       | 過去の総合評価列                                 |
-|                       | `past_item_cols`      | list[string] | 過去の質問項目列（カテゴリ値または0/1）                    |
-|                       | `current_overall_col` | string       | 今回の総合評価列                                 |
-|                       | `current_item_cols`   | list[string] | 今回の質問項目列（カテゴリ値または0/1）                    |
-| `model.item_model`    | `type`                | string       | 未回答項目補完モデル（`"logistic_regression"` / `"random_forest"`） |
-|                       | `params`              | dict         | モデルパラメータ（任意）                             |
-| `model.overall_model` | `type`                | string       | 総合評価推定モデル（`"logistic_regression"` / `"random_forest"`）  |
-|                       | `params`              | dict         | モデルパラメータ（任意）                             |
-| `thresholds`          | `RC`                  | float        | 未回答項目補完の信頼度閾値                             |
-|                       | `RI`                  | float        | 総合評価を確定する信頼度閾値                           |
-| `cv`                  | `method`              | string       | CV手法（`"kfold"`: K分割交差検証 / `"loo"`: Leave-One-Out交差検証） |
-|                       | `folds`               | int          | 分割数（`method: "kfold"` のときのみ有効）            |
-|                       | `stratified`          | bool         | 層化分割を行うか（`method: "kfold"` のときのみ有効）       |
-|                       | `random_seed`         | int          | 乱数シード                                    |
-| `question_selection`  | `strategy`            | string       | 質問選択戦略（[質問選択戦略](#質問選択戦略)の6種から指定） |
-| `results`             | `save_csv`            | bool         | 結果CSVを保存するか                              |
-|                       | `output_dir`          | string       | 出力先ディレクトリ                                |
-|                       | `timestamped`         | bool         | タイムスタンプ付きフォルダを作成するか                      |
-|                       | `filename_suffix`     | string       | 出力ファイル名のサフィックス                           |
-|                       | `save_fold_results`   | bool         | 各foldの結果を保存するか                           |
-| `logging`             | `save_logs`           | bool         | 個別ログを保存するか                               |
-|                       | `log_dir`             | string       | ログ保存先ディレクトリ                              |
-|                       | `timestamped`         | bool         | タイムスタンプ付きフォルダを作成するか                      |
-
-## 質問選択戦略
-`question_selection.strategy` には以下を指定できます。いずれも相互情報量 $I(\cdot;\cdot)$ をfoldの訓練データのみから推定するため、テスト対象回答者の回答値・正解ルーブリックは質問選択に使用されません。
-
-$F$ は全チェック項目、$A$ は回答済み（信頼度閾値以上で補完された項目を含む）、$U=F\setminus A$ は未回答項目、$Y$ はルーブリックによる総合評価、$S$ は `rubric_based_mrmr` が順位構築中に既に選択した項目集合を表します。
-
-| `strategy` | 手法 | スコア | 選択の適応性 |
+| Section | Parameter | Type | Description |
 | --- | --- | --- | --- |
-| `random` | Random | ― | 未回答項目から一様ランダム |
-| `rubric_based_maxrev` | Max-Relevance | $I(Q_i;Y)$ | fold内で固定順序 |
-| `rubric_based_mrmr` | Rubric-based mRMR | $I(Q_i;Y)-\frac{1}{\vert S\vert}\sum_{Q_j\in S}I(Q_i;Q_j)$ | fold内で固定順序 |
-| `inter_item_relevance_all` | Inter-Item Relevance (All) | $\frac{1}{\vert F\vert-1}\sum_{Q_j\in F\setminus\{Q_i\}}I(Q_i;Q_j)$ | fold内で固定順序 |
-| `inter_item_relevance_unanswered` | Inter-Item Relevance (Unanswered) | $\frac{1}{\vert U\vert-1}\sum_{Q_j\in U\setminus\{Q_i\}}I(Q_i;Q_j)$ | 未回答集合 $U$ に適応 |
-| `inter_item_mrmr_unanswered` | Inter-Item mRMR (Unanswered) | 上式 $-\frac{1}{\vert A\vert}\sum_{Q_j\in A}I(Q_i;Q_j)$ | 集合 $A,U$ に適応 |
+| Root | `mode` | string | `ssa`: single-session data; `dsa`: two-session data |
+| `data.common` | `skill_name` | string | Target skill name used in logs and outputs |
+| | `id_col` | string | Respondent identifier column |
+| | `ignore_items` | list[string] | Optional columns excluded from evaluation |
+| `data.ssa` | `input_path` | string | Path to the SSA CSV |
+| | `overall_col` | string | Ground-truth overall evaluation column |
+| | `item_cols` | list[string] | Checklist item columns (categorical or binary values) |
+| `data.dsa` | `input_path` | string | Path to the DSA CSV |
+| | `past_overall_col` | string | Previous overall evaluation column |
+| | `past_item_cols` | list[string] | Previous checklist item columns |
+| | `current_overall_col` | string | Current overall evaluation column |
+| | `current_item_cols` | list[string] | Current checklist item columns |
+| `model.item_model` | `type` | string | Imputation model: `logistic_regression` or `random_forest` |
+| | `params` | dict | Optional model parameters |
+| `model.overall_model` | `type` | string | Overall evaluation model: `logistic_regression` or `random_forest` |
+| | `params` | dict | Optional model parameters |
+| `thresholds` | `RC` | float | Confidence threshold for item imputation |
+| | `RI` | float | Confidence threshold for overall evaluation prediction |
+| `cv` | `method` | string | `kfold` or `loo` (Leave-One-Out) |
+| | `folds` | int | Number of folds for k-fold cross-validation |
+| | `stratified` | bool | Whether to stratify k-fold splits |
+| | `random_seed` | int | Random seed |
+| `question_selection` | `strategy` | string | One of the six [question selection strategies](#question-selection-strategies) |
+| `results` | `save_csv` | bool | Whether to save summary CSV results |
+| | `output_dir` | string | Result output directory |
+| | `timestamped` | bool | Whether to create timestamped directories |
+| | `filename_suffix` | string | Result filename suffix |
+| | `save_fold_results` | bool | Whether to save per-fold results |
+| `logging` | `save_logs` | bool | Whether to save respondent-level logs |
+| | `log_dir` | string | Log output directory |
+| | `timestamped` | bool | Whether to create timestamped log directories |
 
-### 戦略を変えて比較する
-`strategy` 以外の設定（CV分割、モデル、閾値、乱数シード）を揃えたまま、戦略ごとに実行します。
+## Question selection strategies
+
+The following values are supported by `question_selection.strategy`. Mutual-information statistics, where required, are estimated using only the training data in each fold. The respondent's true unanswered values and current ground-truth rubric score are not used for question selection. Existing strategies do not directly condition their scores on observed response values.
+
+Let $F$ be the full checklist item set, $A$ the set of answered or confidently imputed items, $U=F\\setminus A$ the unanswered set, $Y$ the rubric-based overall evaluation, and $S$ the set of items already selected while constructing the `rubric_based_mrmr` ranking.
+
+| `strategy` | Method | Score | Selection behavior |
+| --- | --- | --- | --- |
+| `random` | Random | ― | Uniform random selection from unanswered items |
+| `rubric_based_maxrev` | Max-Relevance | $I(Q_i;Y)$ | Fixed order within each fold |
+| `rubric_based_mrmr` | Rubric-based mRMR | $I(Q_i;Y)-\frac{1}{\vert S\vert}\sum_{Q_j\in S}I(Q_i;Q_j)$ | Fixed order within each fold |
+| `inter_item_relevance_all` | Inter-Item Relevance (All) | $\frac{1}{\vert F\vert-1}\sum_{Q_j\in F\setminus\{Q_i\}}I(Q_i;Q_j)$ | Fixed order within each fold |
+| `inter_item_relevance_unanswered` | Inter-Item Relevance (Unanswered) | $\frac{1}{\vert U\vert-1}\sum_{Q_j\in U\setminus\{Q_i\}}I(Q_i;Q_j)$ | Adapts to unanswered set $U$ |
+| `inter_item_mrmr_unanswered` | Inter-Item mRMR (Unanswered) | Previous score $-\frac{1}{\vert A\vert}\sum_{Q_j\in A}I(Q_i;Q_j)$ | Adapts to sets $A,U$ |
+
+### Compare strategies
+
+Keep the cross-validation splits, models, thresholds, and random seed fixed while varying the selection strategy:
 
 ```bash
 mkdir -p outputs/configs
@@ -223,27 +214,76 @@ PY
 done
 ```
 
-`configs/config.yaml` を雛形として `strategy` と `results.filename_suffix` のみを書き換えた設定を
-`outputs/configs/` に生成するため、CV分割・モデル・閾値・乱数シードは全戦略で揃います。
-結果は `results.filename_suffix` により戦略ごとに分かれて `outputs/results/` 以下に保存されます。
+This generates configurations under `outputs/configs/` by changing only `question_selection.strategy` and `results.filename_suffix`. Results are saved separately by strategy under `outputs/results/`.
 
-## テスト
-本リポジトリでは、主要コンポーネントのユニットテストと、サンプルデータを用いた統合テストを提供します。
-### 実行方法
+## Code structure and extension points
+
+| Module | Responsibility |
+| --- | --- |
+| `scripts/run_adaptive_sim.py`, `scripts/run_non_adaptive_sim.py` | CLI, configuration loading, cross-validation, and result persistence |
+| `scripts/cmp_strategies.py`, `scripts/cmp_params.py`, `scripts/cmp_thresholds.py` | Experiment comparisons |
+| `scripts/check_regression.py` | Cross-revision regression verification |
+| `simulation/adaptive_ssa.py` | Sequential simulation using current responses |
+| `simulation/adaptive_dsa.py` | Sequential simulation using previous and current responses |
+| `simulation/non_adaptive_ws*.py` | Full-item assessment baselines |
+| `simulation/common.py` | Configuration validation and metric aggregation |
+| `components/selector.py` | Question selection strategies and fold-level statistics |
+| `components/predictor.py` | Unanswered-item and overall evaluation prediction |
+| `components/model_store.py` | Model caching |
+| `components/rng.py` | Respondent- and fold-specific selection seeds |
+| `tests/unit/`, `tests/integration/` | Unit and integration tests |
+
+The `simulation/` and `components/` modules reside in `src/adaptive_self_assessment/`.
+
+### Adding a question selection strategy
+
+Information Gain conditioned on response values is **not implemented**.
+
+The existing API, `QuestionSelector.select(C, A)`, receives the remaining items `C` and the names of answered or imputed items `A`, not their values. Conditional Information Gain requires a safe extension of this interface to expose the appropriate observed values.
+
+The shared `prepare_selection(train_df, item_cols, target_col, strategy)` function prepares rankings or mutual-information matrices once per fold using training data only.
+
+To add a new strategy:
+
+1. Add a value to `SelectionStrategy`.
+2. Extend `prepare_selection` to prepare any required models or statistics from training data.
+3. Extend the `QuestionSelector.select` input contract to accept response values while preserving existing behavior.
+4. Update the selection calls in `adaptive_ssa.py` and `adaptive_dsa.py` to provide the permitted response values.
+5. Add unit tests and compare the new strategy with existing strategies using the same folds, seeds, models, and thresholds.
+
+**Data leakage prevention:** Fit selection statistics or models only after splitting the training and test data. Never expose the test respondent's true unanswered item values or current ground-truth overall evaluation to the selector. When designing a conditional strategy, explicitly distinguish observed responses from imputed values and specify how previous assessment data is used.
+
+## Testing and regression verification
+
+Run the unit and integration tests:
+
 ```bash
-pytest 
+python -m pytest
 ```
 
-標準出力も含めて確認したい場合：
+Show captured output:
+
 ```bash
-pytest -s 
+python -m pytest -s
 ```
 
-特定のテストだけ実行したい場合：
+Run selected tests:
+
 ```bash
 pytest tests/unit/test_selector.py -s
 pytest tests/integration/test_sim.py -s
 ```
 
-## ライセンス
+For regression verification between Git revisions, run from the repository root:
+
+```bash
+python scripts/check_regression.py --base 2bf062e --head HEAD --output outputs/regression
+```
+
+The script uses temporary Git worktrees and the same interpreter and input files. By default, it compares SSA and DSA across all six existing strategies, using the same sample configuration for both revisions. It compares summary, fold-level, and respondent-level CSV outputs exactly, excluding response-time columns. The report is saved to `outputs/regression/comparison.csv`. Choose a new output directory for each run. For comparison with revisions predating the SSA/DSA naming migration, the regression script adapts configuration keys and normalizes legacy mode labels only. Existing external configurations and Python imports using WS1/WS2 names must be migrated to SSA/DSA; the public CLI now uses `ssa` and `dsa`.
+
+To check an individual configuration, use `--config`, `--modes`, or `--strategies` as appropriate. The sample datasets are intended for functional testing and do not guarantee reproduction of published research results. Reproducing those results requires the corresponding research data, experiment settings, and dependency versions.
+
+## License
+
 MIT License

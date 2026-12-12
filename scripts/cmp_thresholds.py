@@ -10,8 +10,8 @@ from typing import Any, Dict, List, Optional
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.metrics import accuracy_score, f1_score
 
-from adaptive_self_assessment.simulation.adaptive_ws1 import run_ws1_simulation
-from adaptive_self_assessment.simulation.adaptive_ws2 import run_ws2_simulation
+from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
@@ -119,9 +119,9 @@ def compare_thresholds(
         comparison_df: pd.DataFrame
             DataFrame summarizing the comparison results across threshold combinations
     """
-    # execution mode（WS1/WS2)
-    mode = str(cfg.get("mode", "ws1")).lower()
-    if mode not in ("ws1", "ws2"):
+    # execution mode（SSA/DSA)
+    mode = str(cfg.get("mode", "ssa")).lower()
+    if mode not in ("ssa", "dsa"):
         raise ValueError(f"Unsupported mode: {mode}")
 
     # model type
@@ -142,7 +142,7 @@ def compare_thresholds(
     ignore_items: List[str] = common_cfg.get("ignore_items", [])
 
     # label column name
-    if mode == "ws1":
+    if mode == "ssa":
         ra_col = ws_cfg.get("overall_col", "")
     else:
         ra_col = ws_cfg.get("current_overall_col", "")
@@ -196,7 +196,7 @@ def compare_thresholds(
     comparison_rows: List[Dict[str, Any]] = []
 
     # choose simulation function
-    sim_fn = run_ws1_simulation if mode == "ws1" else run_ws2_simulation
+    sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
 
     for RC in rc_values:
         # overwrite RC in cfg

@@ -20,8 +20,8 @@ import yaml
 
 from adaptive_self_assessment.components.selector import QuestionSelector
 from adaptive_self_assessment.components.predictor import (
-    predict_item_ws1, predict_item_ws2,
-    predict_overall_ws1, predict_overall_ws2
+    predict_item_ssa, predict_item_dsa,
+    predict_overall_ssa, predict_overall_dsa
 )
 from adaptive_self_assessment.components.model_store import ModelStore
 
@@ -46,21 +46,21 @@ def _load_config(config_path: str = "configs/config.yaml"):
         return yaml.safe_load(f)
 
 
-@pytest.mark.parametrize("ws1_path", [
-    "data/sample/ws1/ws1_data_sample.csv",
+@pytest.mark.parametrize("ssa_path", [
+    "data/sample/ssa/ssa_data_sample.csv",
 ])
-def test_predict_item_ws1(ws1_path):
+def test_predict_item_ssa(ssa_path):
     # load data
-    if not os.path.exists(ws1_path):
-        pytest.skip(f"File not found: {ws1_path}")
-    df_w1 = pd.read_csv(ws1_path)
+    if not os.path.exists(ssa_path):
+        pytest.skip(f"File not found: {ssa_path}")
+    df_w1 = pd.read_csv(ssa_path)
 
     # get column names
     cfg = _load_config()
     data_cfg = cfg.get("data", {})
-    ca_cols_ws1 = data_cfg.get("ws1", {}).get("item_cols", [])
-    if not ca_cols_ws1:
-        raise ValueError("item_cols must be specified in config for WS1.")
+    ca_cols_ssa = data_cfg.get("ssa", {}).get("item_cols", [])
+    if not ca_cols_ssa:
+        raise ValueError("item_cols must be specified in config for SSA.")
 
     np.random.seed(42)
     store = ModelStore()
@@ -72,7 +72,7 @@ def test_predict_item_ws1(ws1_path):
     print(f"Using user ID: {used_id} for testing.")
 
     Ca = {}
-    C = ca_cols_ws1.copy()
+    C = ca_cols_ssa.copy()
 
     selector = QuestionSelector(seed=123)
 
@@ -83,7 +83,7 @@ def test_predict_item_ws1(ws1_path):
         Ca[selected_question] = int(df_w1.loc[used_id, selected_question])
         C.remove(selected_question)
 
-        preds, confidences = predict_item_ws1(
+        preds, confidences = predict_item_ssa(
             Ca=Ca,
             C=C,
             df_train=df_w1_train,
@@ -96,27 +96,27 @@ def test_predict_item_ws1(ws1_path):
         assert set(preds.keys()) == set(C)
         assert set(confidences.keys()) == set(C)
 
-    assert len(Ca) == len(ca_cols_ws1)
+    assert len(Ca) == len(ca_cols_ssa)
     assert C == []
 
-@pytest.mark.parametrize("ws2_path", [
-    "data/sample/ws2/ws2_data_sample.csv",
+@pytest.mark.parametrize("dsa_path", [
+    "data/sample/dsa/dsa_data_sample.csv",
 ])
-def test_predict_item_ws2(ws2_path):
+def test_predict_item_dsa(dsa_path):
     # load data
-    if not os.path.exists(ws2_path):
-        pytest.skip(f"File not found: {ws2_path}")
-    df_w2 = pd.read_csv(ws2_path)
+    if not os.path.exists(dsa_path):
+        pytest.skip(f"File not found: {dsa_path}")
+    df_w2 = pd.read_csv(dsa_path)
 
     # get column names
     cfg = _load_config()
     data_cfg = cfg.get("data", {})
-    ws2_cfg = data_cfg.get("ws2", {})
-    pra_col_ws2 = ws2_cfg.get("past_overall_col", "")
-    pca_cols_ws2 = ws2_cfg.get("past_item_cols", [])
-    ca_cols_ws2 = ws2_cfg.get("current_item_cols", [])
-    if not pra_col_ws2 or not pca_cols_ws2 or not ca_cols_ws2:
-        raise ValueError("past_overall_col, past_item_cols and current_item_cols must be specified in config for WS2.")
+    dsa_cfg = data_cfg.get("dsa", {})
+    pra_col_dsa = dsa_cfg.get("past_overall_col", "")
+    pca_cols_dsa = dsa_cfg.get("past_item_cols", [])
+    ca_cols_dsa = dsa_cfg.get("current_item_cols", [])
+    if not pra_col_dsa or not pca_cols_dsa or not ca_cols_dsa:
+        raise ValueError("past_overall_col, past_item_cols and current_item_cols must be specified in config for DSA.")
     
     np.random.seed(0)
     store = ModelStore()
@@ -127,10 +127,10 @@ def test_predict_item_ws2(ws2_path):
 
     print(f"Using user ID: {used_id} for testing.")
 
-    Pra = int(df_w2.loc[used_id, pra_col_ws2])
-    Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_ws2}
+    Pra = int(df_w2.loc[used_id, pra_col_dsa])
+    Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_dsa}
     Ca = {}
-    C = ca_cols_ws2.copy()
+    C = ca_cols_dsa.copy()
 
     selector = QuestionSelector(seed=123)
 
@@ -141,7 +141,7 @@ def test_predict_item_ws2(ws2_path):
         Ca[selected_question] = int(df_w2.loc[used_id, selected_question])
         C.remove(selected_question)
 
-        preds, confidences = predict_item_ws2(
+        preds, confidences = predict_item_dsa(
             Pra=Pra,
             Pca=Pca,
             Ca=Ca,
@@ -156,21 +156,21 @@ def test_predict_item_ws2(ws2_path):
         assert set(preds.keys()) == set(C)
         assert set(confidences.keys()) == set(C)
 
-    assert len(Ca) == len(ca_cols_ws2)
+    assert len(Ca) == len(ca_cols_dsa)
     assert C == []
 
-@pytest.mark.parametrize("ws1_path", ["data/sample/ws1/ws1_data_sample.csv"])
-def test_predict_overall_ws1(ws1_path):
-    if not os.path.exists(ws1_path):
-        pytest.skip(f"File not found: {ws1_path}")
-    df_w1 = pd.read_csv(ws1_path)
+@pytest.mark.parametrize("ssa_path", ["data/sample/ssa/ssa_data_sample.csv"])
+def test_predict_overall_ssa(ssa_path):
+    if not os.path.exists(ssa_path):
+        pytest.skip(f"File not found: {ssa_path}")
+    df_w1 = pd.read_csv(ssa_path)
 
     cfg = _load_config()
-    ws1_cfg = cfg.get("data", {}).get("ws1", {})
-    ca_cols_ws1 = ws1_cfg.get("item_cols", [])
-    ra_col_ws1 = ws1_cfg.get("overall_col")
-    if not ca_cols_ws1 or ra_col_ws1 is None:
-        raise ValueError("item_cols and overall_col must be specified in config for WS1.")
+    ssa_cfg = cfg.get("data", {}).get("ssa", {})
+    ca_cols_ssa = ssa_cfg.get("item_cols", [])
+    ra_col_ssa = ssa_cfg.get("overall_col")
+    if not ca_cols_ssa or ra_col_ssa is None:
+        raise ValueError("item_cols and overall_col must be specified in config for SSA.")
 
     np.random.seed(0)
     store = ModelStore()
@@ -181,9 +181,9 @@ def test_predict_overall_ws1(ws1_path):
 
     print(f"Using user ID: {used_id} for testing.")
 
-    Ca = {c: int(df_w1.loc[used_id, c]) for c in ca_cols_ws1}
+    Ca = {c: int(df_w1.loc[used_id, c]) for c in ca_cols_ssa}
 
-    pred, confidence = predict_overall_ws1(
+    pred, confidence = predict_overall_ssa(
         Ca=Ca,
         df_train=df_w1_train,
         cfg=cfg,
@@ -196,20 +196,20 @@ def test_predict_overall_ws1(ws1_path):
     assert 0.0 <= confidence <= 1.0
 
 
-@pytest.mark.parametrize("ws2_path", ["data/sample/ws2/ws2_data_sample.csv"])
-def test_predict_overall_ws2(ws2_path):
-    if not os.path.exists(ws2_path):
-        pytest.skip(f"File not found: {ws2_path}")
-    df_w2 = pd.read_csv(ws2_path)
+@pytest.mark.parametrize("dsa_path", ["data/sample/dsa/dsa_data_sample.csv"])
+def test_predict_overall_dsa(dsa_path):
+    if not os.path.exists(dsa_path):
+        pytest.skip(f"File not found: {dsa_path}")
+    df_w2 = pd.read_csv(dsa_path)
 
     cfg = _load_config()
-    ws2_cfg = cfg.get("data", {}).get("ws2", {})
-    pra_col_ws2 = ws2_cfg.get("past_overall_col", "")
-    pca_cols_ws2 = ws2_cfg.get("past_item_cols", [])
-    ca_cols_ws2 = ws2_cfg.get("current_item_cols", [])
-    ra_col_ws2 = ws2_cfg.get("current_overall_col")
-    if not pra_col_ws2 or not pca_cols_ws2 or not ca_cols_ws2 or ra_col_ws2 is None:
-        raise ValueError("past_overall_col, past_item_cols, current_item_cols and current_overall_col must be specified in config for WS2.")
+    dsa_cfg = cfg.get("data", {}).get("dsa", {})
+    pra_col_dsa = dsa_cfg.get("past_overall_col", "")
+    pca_cols_dsa = dsa_cfg.get("past_item_cols", [])
+    ca_cols_dsa = dsa_cfg.get("current_item_cols", [])
+    ra_col_dsa = dsa_cfg.get("current_overall_col")
+    if not pra_col_dsa or not pca_cols_dsa or not ca_cols_dsa or ra_col_dsa is None:
+        raise ValueError("past_overall_col, past_item_cols, current_item_cols and current_overall_col must be specified in config for DSA.")
 
     np.random.seed(0)
     store = ModelStore()
@@ -220,11 +220,11 @@ def test_predict_overall_ws2(ws2_path):
 
     print(f"Using user ID: {used_id} for testing.")
 
-    Pra = int(df_w2.loc[used_id, pra_col_ws2])
-    Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_ws2}
-    Ca = {c: int(df_w2.loc[used_id, c]) for c in ca_cols_ws2}
+    Pra = int(df_w2.loc[used_id, pra_col_dsa])
+    Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_dsa}
+    Ca = {c: int(df_w2.loc[used_id, c]) for c in ca_cols_dsa}
 
-    pred, confidence = predict_overall_ws2(
+    pred, confidence = predict_overall_dsa(
         Pra=Pra,
         Pca=Pca,
         Ca=Ca,

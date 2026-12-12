@@ -8,10 +8,10 @@ This directory contains sample datasets for running simulations.
 data
     ├── README.md
     └── sample
-        ├── ws1
-            └──ws1_data_sample.csv
-        └── ws2
-            └──ws2_data_sample.csv
+        ├── ssa
+            └──ssa_data_sample.csv
+        └── dsa
+            └──dsa_data_sample.csv
 ```
 
 - `sample/` : Public toy datasets for quick testing.
@@ -19,9 +19,9 @@ data
 
 ---
 
-## WS1 Dataset
+## SSA Dataset
 
-File: [ws1_data_sample.csv](sample/ws1/ws1_data_sample.csv)
+File: [ssa_data_sample.csv](sample/ssa/ssa_data_sample.csv)
 
 
 Each row represents one user.
@@ -35,9 +35,9 @@ Each row represents one user.
 
 ---
 
-## WS2 Dataset
+## DSA Dataset
 
-File: [ws2_data_sample.csv](sample/ws2/ws2_data_sample.csv)
+File: [dsa_data_sample.csv](sample/dsa/dsa_data_sample.csv)
 
 
 Each row represents one user with both past and current information.

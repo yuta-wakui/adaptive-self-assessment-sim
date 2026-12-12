@@ -9,8 +9,8 @@ from itertools import product
 from typing import Any, Dict, List, Optional
 from sklearn.model_selection import KFold, StratifiedKFold
 
-from adaptive_self_assessment.simulation.adaptive_ws1 import run_ws1_simulation
-from adaptive_self_assessment.simulation.adaptive_ws2 import run_ws2_simulation
+from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
 
 def load_config(path: str) -> Dict[str, Any]:
@@ -28,7 +28,7 @@ def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
 
 def _expand_grid(grid: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
-    パラメータグリッドを展開して全組み合わせのリストを返す
+    Expand the parameter grid and return all parameter combinations.
     e.g., {"C": [0.1, 1.0], "solver": ["lbfgs", "liblinear"]}  
     -> [{"C": 0.1, "solver": "lbfgs"}, {"C": 0.1, "solver": "liblinear"},
         {"C": 1.0, "solver": "lbfgs"}, {"C": 1.0, "solver": "liblinear"}]
@@ -49,7 +49,7 @@ def _expand_grid(grid: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _merge_params(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
     """
-    baseのパラメータにextraのパラメータを上書きでマージして返す
+    Merge extra parameters into base parameters, overriding existing values, and return the result.
     """
     out = dict(base or {})
     for k, v in extra.items():
@@ -62,8 +62,8 @@ def compare_params(
     save_user_logs: bool = True,
 ) -> pd.DataFrame:
     # ---- mode ----
-    mode = str(cfg.get("mode", "ws1")).lower()
-    if mode not in ("ws1", "ws2"):
+    mode = str(cfg.get("mode", "ssa")).lower()
+    if mode not in ("ssa", "dsa"):
         raise ValueError(f"Unsupported mode: {mode}")
 
     # ---- data ----
@@ -78,7 +78,7 @@ def compare_params(
     ignore_items: List[str] = common_cfg.get("ignore_items", [])
     skill_name: str = common_cfg.get("skill_name", "unknown_skill")
 
-    if mode == "ws1":
+    if mode == "ssa":
         ra_col: str = ws_cfg.get("overall_col", "")
     else:
         ra_col: str = ws_cfg.get("current_overall_col", "")
@@ -150,7 +150,7 @@ def compare_params(
     comparison_rows: List[Dict[str, Any]] = []
 
     # choose simulation function
-    sim_fn = run_ws1_simulation if mode == "ws1" else run_ws2_simulation
+    sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
 
     total_combos = len(item_param_combos) * len(overall_param_combos)
     combo_no = 0

@@ -2,7 +2,7 @@
 
 """
 Run adaptive self-assessment simulations.
-This script executes simulations for WS1 and WS2 based on the provided configuration file.
+This script executes simulations for SSA and DSA based on the provided configuration file.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
@@ -23,8 +23,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple, Optional
 from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
 
-from adaptive_self_assessment.simulation.adaptive_ws1 import run_ws1_simulation
-from adaptive_self_assessment.simulation.adaptive_ws2 import run_ws2_simulation
+from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 from adaptive_self_assessment.simulation.common import load_app_config, summarize_prediction_metrics, summarize_log_stats
 
 
@@ -97,17 +97,17 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
     cfg = _load_config(config_path)
     app = load_app_config(cfg)
 
-    # execution mode（WS1/WS2)
-    mode: str = str(cfg.get("mode", "ws1")).lower()
-    if mode not in ("ws1", "ws2"):
-        raise ValueError(f"Unsupported mode: {mode} (expected 'ws1' or 'ws2')")
+    # execution mode（SSA/DSA)
+    mode: str = str(cfg.get("mode", "ssa")).lower()
+    if mode not in ("ssa", "dsa"):
+        raise ValueError(f"Unsupported mode: {mode} (expected 'ssa' or 'dsa')")
 
     # choose ws config
-    if mode == "ws1":
-        ws = app.ws1_data
+    if mode == "ssa":
+        ws = app.ssa_data
         ra_col = ws.overall_col
     else:
-        ws = app.ws2_data
+        ws = app.dsa_data
         ra_col = ws.current_overall_col
 
     # model type
@@ -210,10 +210,10 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
         train_df = df.iloc[train_idx].copy()
         test_df = df.iloc[test_idx].copy()
 
-        if mode == "ws1":
-            sim_result, logs_df = run_ws1_simulation(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
+        if mode == "ssa":
+            sim_result, logs_df = run_ssa_simulation(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
         else:
-            sim_result, logs_df = run_ws2_simulation(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
+            sim_result, logs_df = run_dsa_simulation(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
 
         # store fold results
         sim_result = dict(sim_result)
@@ -237,10 +237,10 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
             logs_all = pd.concat(all_logs, ignore_index=True)
         pred_logs = logs_all[["actual_ra", "predicted_ra", "is_confident"]].copy()
 
-        if mode == "ws1":
-            total_q = len(app.ws1_data.item_cols)
+        if mode == "ssa":
+            total_q = len(app.ssa_data.item_cols)
         else:
-            total_q = len(app.ws2_data.current_item_cols)
+            total_q = len(app.dsa_data.current_item_cols)
 
         pred_metrics = summarize_prediction_metrics(pred_logs)
         log_stats = summarize_log_stats(logs_all, total_questions=total_q)

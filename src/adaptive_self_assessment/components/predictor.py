@@ -2,7 +2,7 @@
 
 """
 This module provides functions for predicting overall scores and individual item responses
-using adaptive self-assessment models for WS1 and WS2 modes.
+using adaptive self-assessment models for SSA and DSA modes.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
@@ -191,7 +191,7 @@ def _cache_key(*parts: Any) -> Tuple[Hashable, ...]:
 
     return tuple(normalize(p) for p in parts)
 
-def predict_overall_ws1(
+def predict_overall_ssa(
         Ca: Dict[str, int],
         df_train: pd.DataFrame,
         cfg: Dict[str, Any],
@@ -200,7 +200,7 @@ def predict_overall_ws1(
         random_state: int = 42,
 ) -> Tuple[int, float]:
     """
-    predict overall score for WS1 using answered/complemented items Ca.
+    predict overall score for SSA using answered/complemented items Ca.
     Parameters:
     ----------
         Ca: Dict[str, int]
@@ -228,14 +228,14 @@ def predict_overall_ws1(
 
     # get column names
     data_cfg = cfg.get("data", {})
-    ws1_cfg = data_cfg.get("ws1", {})
-    item_cols: List[str] = ws1_cfg.get("item_cols", [])
-    overall_col: Optional[str] = ws1_cfg.get("overall_col")
+    ssa_cfg = data_cfg.get("ssa", {})
+    item_cols: List[str] = ssa_cfg.get("item_cols", [])
+    overall_col: Optional[str] = ssa_cfg.get("overall_col")
 
     if overall_col is None or not item_cols:
-        raise ValueError("overall_col and item_cols must be specified in config for WS1.")
+        raise ValueError("overall_col and item_cols must be specified in config for SSA.")
     
-    _validate_columns_exist(df_train, item_cols + [overall_col], "training data (WS1 overall)")
+    _validate_columns_exist(df_train, item_cols + [overall_col], "training data (SSA overall)")
 
     missing_ca = [c for c in item_cols if c not in Ca]
     if missing_ca:
@@ -247,7 +247,7 @@ def predict_overall_ws1(
 
     # get model from model store
     key = _cache_key(
-        "ws1",
+        "ssa",
         "overall",
         int(fold),
         int(random_state),
@@ -271,13 +271,13 @@ def predict_overall_ws1(
     x_values = [Ca[c] for c in item_cols]
     pred, confidence = _predict_with_model(model, item_cols, x_values)
     logger.debug(
-        f"[WS1][OVERALL] fold={fold} pred={pred} conf={confidence:.4f} "
+        f"[SSA][OVERALL] fold={fold} pred={pred} conf={confidence:.4f} "
         f"x_cols={item_cols} x_values={x_values}"
     )
 
     return pred, confidence
 
-def predict_overall_ws2(
+def predict_overall_dsa(
         Pra: int,
         Pca: Dict[str, int],
         Ca: Dict[str, int],
@@ -288,7 +288,7 @@ def predict_overall_ws2(
         random_state: int = 42,
 ) -> Tuple[int, float]:
     """
-    predict overall score for WS2 using past overall Pra, past checklist Pca, and answered/complemented items Ca.
+    predict overall score for DSA using past overall Pra, past checklist Pca, and answered/complemented items Ca.
     Parameters:
     ----------
         Pra: int
@@ -319,17 +319,17 @@ def predict_overall_ws2(
         raise ValueError("config must be provided.")
 
     # get column names
-    ws2_cfg = cfg.get("data", {}).get("ws2", {})
-    pra_col: Optional[str] = ws2_cfg.get("past_overall_col")
-    pca_cols: List[str] = ws2_cfg.get("past_item_cols", [])
-    ca_cols: List[str] = ws2_cfg.get("current_item_cols", [])
-    ra_col: Optional[str] = ws2_cfg.get("current_overall_col")
+    dsa_cfg = cfg.get("data", {}).get("dsa", {})
+    pra_col: Optional[str] = dsa_cfg.get("past_overall_col")
+    pca_cols: List[str] = dsa_cfg.get("past_item_cols", [])
+    ca_cols: List[str] = dsa_cfg.get("current_item_cols", [])
+    ra_col: Optional[str] = dsa_cfg.get("current_overall_col")
 
     if pra_col is None or not pca_cols or not ca_cols or ra_col is None:
-        raise ValueError("pra_col, pca_cols, ca_cols and ra_col must be specified in config for WS2.")
+        raise ValueError("pra_col, pca_cols, ca_cols and ra_col must be specified in config for DSA.")
     
     X_cols = [pra_col] + pca_cols + ca_cols
-    _validate_columns_exist(df_train, X_cols + [ra_col], "training data (WS2 overall)")
+    _validate_columns_exist(df_train, X_cols + [ra_col], "training data (DSA overall)")
     
     missing_pca = [c for c in pca_cols if c not in Pca]
     missing_ca = [c for c in ca_cols if c not in Ca]
@@ -341,7 +341,7 @@ def predict_overall_ws2(
     frozen_params = _freeze_params(model_params)
 
     key = _cache_key(
-        "ws2",
+        "dsa",
         "overall",
         int(fold),
         int(random_state),
@@ -373,13 +373,13 @@ def predict_overall_ws2(
 
     pred, confidence = _predict_with_model(model, X_cols, x_values)
     logger.debug(
-        f"[WS2][OVERALL] fold={fold} pred={pred} conf={confidence:.4f} "
+        f"[DSA][OVERALL] fold={fold} pred={pred} conf={confidence:.4f} "
         f"x_cols={X_cols} x_values={x_values}"
     )
 
     return pred, confidence
 
-def predict_item_ws1(
+def predict_item_ssa(
         Ca: Dict[str, int], 
         C: List[str], 
         df_train: pd.DataFrame,
@@ -428,8 +428,8 @@ def predict_item_ws1(
     frozen_params = _freeze_params(model_params)
 
     # only use columns that exist in Ca and df_train
-    ws1_cfg = cfg.get("data", {}).get("ws1", {})
-    item_cols: List[str] = ws1_cfg.get("item_cols", [])
+    ssa_cfg = cfg.get("data", {}).get("ssa", {})
+    item_cols: List[str] = ssa_cfg.get("item_cols", [])
     ca_cols_exist = [c for c in item_cols if c in Ca and c in df_train.columns]
 
     # predict each item
@@ -448,7 +448,7 @@ def predict_item_ws1(
                 raise ValueError(f"Missing features in Ca: {missing}")
             
             key = _cache_key(
-                "ws1",
+                "ssa",
                 "item",
                 int(fold),
                 int(random_state),
@@ -479,20 +479,20 @@ def predict_item_ws1(
             confidences[item] = confidence
 
             logger.debug(
-                f"[WS1][ITEM] fold={fold} item={item} "
+                f"[SSA][ITEM] fold={fold} item={item} "
                 f"pred={pred} conf={confidence:.4f} "
                 f"x_cols={x_cols} x_values={x_values}"
             )
 
         except Exception as e:
-            logger.exception(f"[predict_item_ws1 error] target={item}: {e}")
+            logger.exception(f"[predict_item_ssa error] target={item}: {e}")
             mode_series = df_train[item].mode(dropna=True)
             preds[item] = int(mode_series.iloc[0]) if not mode_series.empty else 0
             confidences[item] = 0.0
 
     return preds, confidences
 
-def predict_item_ws2(
+def predict_item_dsa(
         Pra: int, 
         Pca: Dict[str, int], 
         Ca: Dict[str, int], 
@@ -543,14 +543,14 @@ def predict_item_ws2(
         raise ValueError("config must be provided.")
 
     # get past overall rating and past checklist column names
-    ws2_cfg = cfg.get("data", {}).get("ws2", {})
-    pra_col: Optional[str] = ws2_cfg.get("past_overall_col")
-    pca_cols: List[str] = ws2_cfg.get("past_item_cols", [])
+    dsa_cfg = cfg.get("data", {}).get("dsa", {})
+    pra_col: Optional[str] = dsa_cfg.get("past_overall_col")
+    pca_cols: List[str] = dsa_cfg.get("past_item_cols", [])
 
     if not pra_col or not pca_cols:
-        raise ValueError("pra_col and pca_cols must be specified in config for WS2.")
+        raise ValueError("pra_col and pca_cols must be specified in config for DSA.")
 
-    _validate_columns_exist(df_train, [pra_col] + pca_cols, "training data (WS2 items)")
+    _validate_columns_exist(df_train, [pra_col] + pca_cols, "training data (DSA items)")
 
     missing_pca = [c for c in pca_cols if c not in Pca]
     if missing_pca:
@@ -561,9 +561,9 @@ def predict_item_ws2(
     frozen_params = _freeze_params(model_params)
 
     # use only keys in Ca that exist as columns in Ca and df_train
-    item_cols: List[str] = ws2_cfg.get("current_item_cols", [])
+    item_cols: List[str] = dsa_cfg.get("current_item_cols", [])
     if not item_cols:
-        raise ValueError("data.ws2.current_item_cols must be specified in config.")
+        raise ValueError("data.dsa.current_item_cols must be specified in config.")
     ca_cols_exist = [c for c in item_cols if c in Ca and c in df_train.columns]
 
     # predict each item
@@ -585,7 +585,7 @@ def predict_item_ws2(
                 raise ValueError(f"Missing features in Pca/Ca: {missing}")
             
             key = _cache_key(
-                "ws2",
+                "dsa",
                 "item",
                 int(fold),
                 int(random_state),
@@ -624,13 +624,13 @@ def predict_item_ws2(
             confidences[item] = confidence
 
             logger.debug(
-                f"[WS2][ITEM] fold={fold} item={item} "
+                f"[DSA][ITEM] fold={fold} item={item} "
                 f"pred={pred} conf={confidence:.4f} "
                 f"x_cols={x_cols} x_values={x_values}"
             )
 
         except Exception as e:
-            logger.exception(f"[predict_item_ws2 error] target={item}: {e}")
+            logger.exception(f"[predict_item_dsa error] target={item}: {e}")
             mode_series = df_train[item].mode(dropna=True)
             preds[item] = int(mode_series.iloc[0]) if not mode_series.empty else 0
             confidences[item] = 0.0

@@ -15,6 +15,7 @@ Licensed under the MIT License.
 
 import numpy as np
 import pandas as pd
+from dataclasses import dataclass
 from enum import Enum
 from typing import List, Optional, Sequence
 
@@ -476,3 +477,42 @@ def _mrmr_order(
         remaining.remove(best)
 
     return selected
+
+
+@dataclass(frozen=True)
+class SelectionPreparation:
+    """Fold-specific statistics for constructing per-user question selectors."""
+
+    importance_order: Optional[List[str]] = None
+    redundancy: Optional[pd.DataFrame] = None
+
+
+def prepare_selection(
+    train_df: pd.DataFrame,
+    item_cols: List[str],
+    target_col: str,
+    strategy: SelectionStrategy,
+) -> SelectionPreparation:
+    """Prepare selection statistics once per fold using training data only.
+
+    Fixed strategies obtain an item ordering; set-adaptive strategies obtain an
+    inter-item mutual-information matrix. Random selection needs neither.
+    This preserves the original selection algorithms and their tie-breaking.
+    """
+    strategy = SelectionStrategy(strategy)
+    if strategy in FIXED_STRATEGIES:
+        return SelectionPreparation(
+            importance_order=compute_importance_order(
+                df_train=train_df,
+                item_cols=item_cols,
+                target_col=target_col,
+                strategy=strategy,
+            )
+        )
+    if strategy in ADAPTIVE_STRATEGIES:
+        return SelectionPreparation(
+            redundancy=compute_redundancy_matrix(
+                df_train=train_df, item_cols=item_cols,
+            )
+        )
+    return SelectionPreparation()
