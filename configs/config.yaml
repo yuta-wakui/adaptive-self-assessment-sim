@@ -1,28 +1,23 @@
-# ============================================
-# Adaptive Self-Assessment Simulation Config
-# ============================================
 
-# Execution mode
-mode: "dsa"  # ssa: single-session data / dsa: two-session data
+# Adaptive Self-Assessment Simulation Configuration
 
-# --------------------
+# Execution mode: "ssa" or "dsa"
+mode: "dsa"
+
 # Data settings
-# --------------------
 data:
-  # Common settings for both ssa and dsa
-  common: 
-    skill_name: "sample"  # Skill name to use
-    id_col: "user_id"  # User ID column name
-    ignore_items:  # Columns to ignore (optional)
+  common:
+    skill_name: "sample"
+    id_col: "user_id"
+    ignore_items:
       - "reflection_length"
       - "past_reflection_length"
       - "current_reflection_length"
-    
-  # Settings for ssa data
+
   ssa:
-    input_path: "data/sample/ssa/ssa_data_sample.csv"  # File path of the ssa dataset (CSV format)
-    overall_col: "overall_score"  # Overall score column
-    item_cols:  # List of item score columns
+    input_path: "data/sample/ssa/ssa_data_sample.csv"
+    overall_col: "overall_score"
+    item_cols:
       - "item_1"
       - "item_2"
       - "item_3"
@@ -32,19 +27,18 @@ data:
       - "item_7"
       - "item_8"
       - "item_9"
-      - "item_10" 
+      - "item_10"
       - "item_11"
       - "item_12"
       - "item_13"
       - "item_14"
       - "item_15"
 
-  # Settings for dsa data
   dsa:
-    input_path: "data/sample/dsa/dsa_data_sample.csv"  # File path of the dsa dataset (CSV format)
-    past_overall_col: "past_overall_score"  # Past overall score column
-    current_overall_col: "current_overall_score"  # Current overall score column
-    past_item_cols:  # List of past item score columns
+    input_path: "data/sample/dsa/dsa_data_sample.csv"
+    past_overall_col: "past_overall_score"
+    current_overall_col: "current_overall_score"
+    past_item_cols:
       - "past_item_1"
       - "past_item_2"
       - "past_item_3"
@@ -54,13 +48,13 @@ data:
       - "past_item_7"
       - "past_item_8"
       - "past_item_9"
-      - "past_item_10" 
+      - "past_item_10"
       - "past_item_11"
       - "past_item_12"
       - "past_item_13"
       - "past_item_14"
       - "past_item_15"
-    current_item_cols:  # List of current item score columns
+    current_item_cols:
       - "current_item_1"
       - "current_item_2"
       - "current_item_3"
@@ -77,29 +71,14 @@ data:
       - "current_item_14"
       - "current_item_15"
 
-# --------------------
-# Model settings
-# --------------------
+# Prediction models
+# Supported types: "logistic_regression", "random_forest"
 model:
-  # Settings for models used to estimate item scores
   item_model:
-    type: "logistic_regression"  # Model type: "logistic_regression" or "random_forest"
-    params: {}  # Model parameters (optional)
-    param_grid:  # Grid search parameters (optional)
-      logistic_regression: # model type for param grid search of item score estimation
-        C: [0.01, 0.1, 1.0, 10.0] # Inverse of regularization strength
-        class_weight: [null, "balanced"] # Class weight options
-      random_forest:
-        n_estimators: [50, 100, 200]
-        max_depth: [null, 5, 10]
-        class_weight: [null, "balanced"]
-
-  # Settings for models used to estimate overall scores
-  overall_model:
-    type: "logistic_regression"  # Model type: "logistic_regression" or "random_forest"
-    params: {}  # Model parameters (optional)
-    param_grid:  # Grid search parameters (optional)
-      logistic_regression: # model type for param grid search of overall score estimation
+    type: "logistic_regression"
+    params: {}
+    param_grid:
+      logistic_regression:
         C: [0.01, 0.1, 1.0, 10.0]
         class_weight: [null, "balanced"]
       random_forest:
@@ -107,41 +86,53 @@ model:
         max_depth: [null, 5, 10]
         class_weight: [null, "balanced"]
 
-# --------------------
-# Threshold settings
-# --------------------
+  overall_model:
+    type: "logistic_regression"
+    params: {}
+    param_grid:
+      logistic_regression:
+        C: [0.01, 0.1, 1.0, 10.0]
+        class_weight: [null, "balanced"]
+      random_forest:
+        n_estimators: [50, 100, 200]
+        max_depth: [null, 5, 10]
+        class_weight: [null, "balanced"]
+
+# Confidence thresholds
 thresholds:
-  RC: 0.90  # Confidence threshold for item score estimation
-  RI: 0.70  # Confidence threshold for overall score estimation
-  rc_grid: [0.60, 0.70, 0.80, 0.90]  # Grid search values for RC
-  ri_grid: [0.50, 0.60, 0.70, 0.80]  # Grid search values for RI
+  RC: 0.90  # Item imputation
+  RI: 0.70  # Overall assessment prediction
+  rc_grid: [0.60, 0.70, 0.80, 0.90]
+  ri_grid: [0.50, 0.60, 0.70, 0.80]
 
-# --------------------
-# Cross-validation settings
-# --------------------
+# Cross-validation
 cv:
-  method: "kfold"  # Cross-validation method: "kfold" or "loo" (leave-one-out)
-  folds: 2  # Number of folds (used only when method is "kfold")
-  stratified: true  # Whether to use stratified sampling (used only when method is "kfold")
-  random_seed: 42  # Random seed
+  method: "kfold"  # "kfold" or "loo"
+  folds: 2
+  stratified: true
+  random_seed: 42
 
-# --------------------
-# Question selection method
-# --------------------
+# Question selection
+# Available strategies:
+#   random
+#   rubric_based_maxrev
+#   rubric_based_mrmr
+#   inter_item_relevance_all
+#   inter_item_relevance_unanswered
+#   inter_item_mrmr_unanswered
 question_selection:
-  strategy: "random" # Selection strategy: "random" / "rubric_based_maxrev" / "rubric_based_mrmr" / "inter_item_relevance_all" / "inter_item_relevance_unanswered" / "inter_item_mrmr_unanswered"
+  strategy: "random"
 
-# --------------------
-# Output settings
-# --------------------
-logging: # Logging settings during simulation
-  save_logs: true  # Whether to save logs
-  log_dir: "outputs/logs"  # Directory to save logs
-  timestamped: true  # Whether to create a timestamped directory for logs (e.g., 2025/01/01 -> 20250101)
+# Simulation logs
+logging:
+  save_logs: true
+  log_dir: "outputs/logs"
+  timestamped: true
 
-results: # Result summary saving settings
-  save_csv: true  # Whether to save results as CSV
-  output_dir: "outputs/results"  # Directory to save results
-  timestamped: true  # Whether to create a timestamped directory for results
-  filename_suffix: "sample"  # Filename suffix for saved results
-  save_fold_results: true  # Whether to save detailed results for each fold
+# Evaluation results
+results:
+  save_csv: true
+  output_dir: "outputs/results"
+  timestamped: true
+  filename_suffix: "sample"
+  save_fold_results: true
