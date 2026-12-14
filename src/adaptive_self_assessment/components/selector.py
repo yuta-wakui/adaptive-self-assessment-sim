@@ -1,23 +1,16 @@
-# -*- coding: utf-8 -*-
-
 """
-Question item selection during adaptive self-assessment simulations.
-This module provides functions for selecting question items during adaptive self-assessment simulations.
+Question selection strategies for adaptive self-assessment simulations.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: src/adaptive_self_assessment/components/selector.py
-# Author: Yuta Wakui
-# Date: 2026-01-29
-# Description: Question item selection during adaptive self-assessment
-
-import numpy as np
-import pandas as pd
 from dataclasses import dataclass
 from enum import Enum
 from typing import List, Optional, Sequence
+
+import numpy as np
+import pandas as pd
 
 from sklearn.metrics import mutual_info_score
 
@@ -46,8 +39,8 @@ ADAPTIVE_STRATEGIES = {
     SelectionStrategy.INTER_ITEM_MRMR_UNANSWERED,
 }
 
-# Adaptive strategies that subtract the redundancy against the answered set A
-REDUNDANCY_PENALISED_STRATEGIES = {
+# Adaptive strategies that penalise redundancy against answered items
+REDUNDANCY_PENALISED_ADAPTIVE_STRATEGIES = {
     SelectionStrategy.INTER_ITEM_MRMR_UNANSWERED,
 }
 
@@ -69,17 +62,17 @@ class QuestionSelector:
         """
         Initialize the QuestionSelector.
 
-        Parameters:
+        Parameters
         ----------
-        strategy: SelectionStrategy
+        strategy : SelectionStrategy
             Strategy for selecting question items (default: RANDOM)
-        seed: Optional[int]
+        seed : Optional[int]
             Seed for the random number generator (default: None)
-        importance_order: Optional[List[str]]
+        importance_order : Optional[List[str]]
             Pre-sorted list of item names from most to least important.
             Required for fixed-order strategies (Rubric-based MaxRev, Rubric-based mRMR,
             Inter-Item Relevance (All)).
-        redundancy: Optional[pd.DataFrame]
+        redundancy : Optional[pd.DataFrame]
             Square matrix of inter-item mutual information I(Q_i; Q_j), indexed and
             columned by item name. Required for adaptive strategies, which re-score the
             candidates at every step.
@@ -103,17 +96,18 @@ class QuestionSelector:
         """
         Select a question item from the remaining list C based on the selector's strategy.
 
-        Parameters:
+        Parameters
         ----------
-        C: list of str
+        C : list of str
             Remaining (unanswered) question items to select from, i.e. U
-        A: Optional[Sequence[str]]
+        A : Optional[Sequence[str]]
             Items already answered by the respondent or complemented above the confidence
             threshold, i.e. A. Only the *membership* of A is used, never the answer values.
             Ignored by every strategy except Inter-Item mRMR (Unanswered).
-        Returns:
-            str: Selected question item
-        Raises:
+        Returns
+            str
+            Selected question item
+        Raises
         -------
         ValueError
             If 'C' is empty, if no item in importance_order is found in C, or if an item of
@@ -158,9 +152,9 @@ class QuestionSelector:
 
         Parameters
         ----------
-        C: List[str]
+        C : List[str]
             Remaining (unanswered) question items, i.e. U
-        A: Optional[Sequence[str]]
+        A : Optional[Sequence[str]]
             Answered or complemented items, i.e. A
 
         Returns
@@ -195,7 +189,7 @@ class QuestionSelector:
             )
 
         # Validate answered items for redundancy-penalised strategies
-        if self.strategy in REDUNDANCY_PENALISED_STRATEGIES:
+        if self.strategy in REDUNDANCY_PENALISED_ADAPTIVE_STRATEGIES:
             unknown_answered = a_set - set(redundancy.index)
             if unknown_answered:
                 raise ValueError(
@@ -215,7 +209,7 @@ class QuestionSelector:
         scores = sub.sum(axis=1) / (len(candidates) - 1)
 
         # Subtract redundancy against answered items for mRMR
-        if self.strategy in REDUNDANCY_PENALISED_STRATEGIES:
+        if self.strategy in REDUNDANCY_PENALISED_ADAPTIVE_STRATEGIES:
             answered = [j for j in redundancy.index if j in a_set]
 
             if answered:
@@ -249,19 +243,19 @@ def compute_importance_order(
     I(Q_i; Q_j) against the items already selected. Inter-Item Relevance (All) ignores
     the target and ranks items by their mean mutual information with every other item.
 
-    Parameters:
+    Parameters
     ----------
-    df_train: pd.DataFrame
+    df_train : pd.DataFrame
         Training data
-    item_cols: List[str]
+    item_cols : List[str]
         Item column names to rank
-    target_col: str
+    target_col : str
         Target column (overall/rubric score). Validated for every fixed strategy, even
         though Inter-Item Relevance (All) does not score against it.
-    strategy: SelectionStrategy
+    strategy : SelectionStrategy
         Must be one of the FIXED_STRATEGIES
 
-    Returns:
+    Returns
     -------
     List[str]
         Item column names sorted from most to least important
@@ -299,14 +293,14 @@ def compute_redundancy_matrix(df_train: pd.DataFrame, item_cols: List[str]) -> p
     The matrix is estimated once per fold from the training data only, so the per-step
     re-scoring never touches the respondent's answers.
 
-    Parameters:
+    Parameters
     ----------
-    df_train: pd.DataFrame
+    df_train : pd.DataFrame
         Training data
-    item_cols: List[str]
+    item_cols : List[str]
         Item column names to score
 
-    Returns:
+    Returns
     -------
     pd.DataFrame
         Symmetric matrix of mutual information between items, with a zero diagonal
@@ -329,14 +323,14 @@ def _mutual_information(x: pd.Series, y: pd.Series) -> float:
     estimator is used rather than a continuous approximation. Rows where either value
     is missing are dropped pairwise.
 
-    Parameters:
+    Parameters
     ----------
-    x: pd.Series
+    x : pd.Series
         First discrete column
-    y: pd.Series
+    y : pd.Series
         Second discrete column
 
-    Returns:
+    Returns
     -------
     float
         Mutual information I(x; y); 0.0 if fewer than two rows remain
@@ -351,16 +345,16 @@ def _relevance(df_train: pd.DataFrame, item_cols: List[str], target_col: str) ->
     """
     Relevance of each item to the target: Relevance(Q_i) = I(Q_i; Y).
 
-    Parameters:
+    Parameters
     ----------
-    df_train: pd.DataFrame
+    df_train : pd.DataFrame
         Training data
-    item_cols: List[str]
+    item_cols : List[str]
         Item column names to score
-    target_col: str
+    target_col : str
         Target column (overall/rubric score)
 
-    Returns:
+    Returns
     -------
     pd.Series
         Mutual information with the target, indexed by item column name
@@ -375,14 +369,14 @@ def _redundancy_matrix(df_train: pd.DataFrame, item_cols: List[str]) -> pd.DataF
     """
     Pairwise redundancy between items: Redundancy(Q_i, Q_j) = I(Q_i; Q_j).
 
-    Parameters:
+    Parameters
     ----------
-    df_train: pd.DataFrame
+    df_train : pd.DataFrame
         Training data
-    item_cols: List[str]
+    item_cols : List[str]
         Item column names to score
 
-    Returns:
+    Returns
     -------
     pd.DataFrame
         Symmetric matrix of mutual information between items, with a zero diagonal
@@ -413,14 +407,14 @@ def _inter_item_relevance_all_order(
     it is not recomputed as items move from the unanswered to the answered set. Ties are
     broken by the order of item_cols.
 
-    Parameters:
+    Parameters
     ----------
-    df_train: pd.DataFrame
+    df_train : pd.DataFrame
         Training data
-    item_cols: List[str]
+    item_cols : List[str]
         Item column names to rank
 
-    Returns:
+    Returns
     -------
     List[str]
         Item column names sorted from most to least important
@@ -447,16 +441,16 @@ def _mrmr_order(
     relevance alone, since redundancy is undefined for S = {}. Ties are broken by
     the order of item_cols.
 
-    Parameters:
+    Parameters
     ----------
-    df_train: pd.DataFrame
+    df_train : pd.DataFrame
         Training data
-    item_cols: List[str]
+    item_cols : List[str]
         Item column names to rank
-    relevance: pd.Series
+    relevance : pd.Series
         Mutual information with the target, indexed by item column name
 
-    Returns:
+    Returns
     -------
     List[str]
         Item column names sorted from most to least important
@@ -481,7 +475,15 @@ def _mrmr_order(
 
 @dataclass(frozen=True)
 class SelectionPreparation:
-    """Fold-specific statistics for constructing per-user question selectors."""
+    """Fold-specific statistics for constructing per-user question selectors.
+
+    Attributes
+    ----------
+    importance_order : Optional[List[str]]
+        Fixed item order, if required by the strategy.
+    redundancy : Optional[pd.DataFrame]
+        Inter-item mutual information matrix, if required by the strategy.
+    """
 
     importance_order: Optional[List[str]] = None
     redundancy: Optional[pd.DataFrame] = None
@@ -498,6 +500,23 @@ def prepare_selection(
     Fixed strategies obtain an item ordering; set-adaptive strategies obtain an
     inter-item mutual-information matrix. Random selection needs neither.
     This preserves the original selection algorithms and their tie-breaking.
+
+    Parameters
+    ----------
+    train_df : pd.DataFrame
+        Training data for the current fold.
+    item_cols : List[str]
+        Checklist item column names in configuration order.
+    target_col : str
+        Overall assessment column name.
+    strategy : SelectionStrategy
+        Question selection strategy.
+
+    Returns
+    -------
+    SelectionPreparation
+        Fixed item order, inter-item mutual information matrix, or empty
+        preparation for random selection.
     """
     strategy = SelectionStrategy(strategy)
     if strategy in FIXED_STRATEGIES:
