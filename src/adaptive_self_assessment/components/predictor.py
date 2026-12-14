@@ -1,22 +1,14 @@
-# -*- coding: utf-8 -*-
-
-"""
-This module provides functions for predicting overall scores and individual item responses
-using adaptive self-assessment models for SSA and DSA modes.
+"""Item and overall assessment prediction for SSA and DSA.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: src/adaptive_self_assessment/components/predictor.py
-# Author: Yuta Wakui
-# Date: 2026-01-29
-# Description: Predictor functions for adaptive self-assessment models
+import logging
+from typing import Any, Dict, Hashable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
-import logging
-from typing import List, Tuple, Dict, Any, Optional, Hashable
 
 from sklearn.base import BaseEstimator
 from sklearn.ensemble import RandomForestClassifier
@@ -24,15 +16,16 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from adaptive_self_assessment.components.model_store import ModelStore
+from adaptive_self_assessment.components.model_store import CacheKey, ModelStore
 
 logger = logging.getLogger(__name__)
 
 FrozenParams = Tuple[Tuple[str, Hashable], ...]
 
+
 def _freeze_params(params: Dict[str, Any]) -> FrozenParams:
     """
-    convert model parameters dictionary to a hashable FrozenParams tuple.
+    Convert model parameters to a hashable tuple.
     Parameters:
     ----------
         params: Dict[str, Any]
@@ -52,9 +45,10 @@ def _freeze_params(params: Dict[str, Any]) -> FrozenParams:
 
     return tuple(sorted((k, freeze(params[k])) for k in params))
 
+
 def _get_model_config(cfg: Dict[str, Any], kind: str) -> Tuple[str, Dict[str, Any]]:
     """
-    read model configuration from config dictionary.
+    Read model settings from the configuration dictionary.
     Parameters:
     ----------
         cfg: Dict[str, Any]
@@ -63,7 +57,7 @@ def _get_model_config(cfg: Dict[str, Any], kind: str) -> Tuple[str, Dict[str, An
             model kind ("item_model" or "overall_model")
     Returns:
     -------
-        mode_type: str
+        model_type: str
             model type (e.g., "logistic_regression")
         params: Dict[str, Any]
             model parameter settings
@@ -82,9 +76,10 @@ def _get_model_config(cfg: Dict[str, Any], kind: str) -> Tuple[str, Dict[str, An
 
     return model_type, params
 
+
 def _build_model(model_name: str, params: Dict[str, Any], random_state: int = 42) -> BaseEstimator:
     """
-    build a model pipeline based on the specified model name and parameters.
+    Build an estimator pipeline from the model name and parameters.
     Parameters:
     ----------
         model_name: str
@@ -97,7 +92,7 @@ def _build_model(model_name: str, params: Dict[str, Any], random_state: int = 42
     -------
         model: BaseEstimator
             constructed model pipeline
-    """  
+    """
 
     if model_name == "logistic_regression":
         base_params = {
@@ -121,13 +116,14 @@ def _build_model(model_name: str, params: Dict[str, Any], random_state: int = 42
 
     raise ValueError(f"Unsupported model_name: {model_name}")
 
+
 def _predict_with_model(
         model: BaseEstimator,
         x_cols: List[str],
         x_values: List[Any]
 ) -> Tuple[int, float]:
     """
-    predict class and confidence using the given model.
+    Predict a class label and its maximum estimated probability.
     Parameters:
     ----------
         model: BaseEstimator
@@ -162,24 +158,26 @@ def _predict_with_model(
     if isinstance(named_steps, dict) and "clf" in named_steps and hasattr(named_steps["clf"], "classes_"):
         classes = named_steps["clf"].classes_
     elif hasattr(model, "classes_"):
-        classes = model.classes_ 
+        classes = model.classes_
 
     if classes is None:
         raise ValueError("Cannot retrieve class labels from the model.")
 
     return int(classes[pred_idx]), float(proba[pred_idx])
 
+
 def _validate_columns_exist(df: pd.DataFrame, cols: List[str], where: str) -> None:
     """
-    check that required columns exist in the DataFrame.
+    Check that required columns exist in the DataFrame.
     """
     missing = [c for c in cols if c not in df.columns]
     if missing:
         raise ValueError(f"Required columns missing in {where}: {missing}")
 
+
 def _cache_key(*parts: Any) -> Tuple[Hashable, ...]:
     """
-    create a hashable cache key from given parts.
+    Create a hashable cache key from the given parts.
     """
     def normalize(v):
         if isinstance(v, (list, tuple)):
@@ -191,6 +189,64 @@ def _cache_key(*parts: Any) -> Tuple[Hashable, ...]:
 
     return tuple(normalize(p) for p in parts)
 
+
+def _get_or_fit_model(
+    key: CacheKey,
+    df_train: pd.DataFrame,
+    x_cols: List[str],
+    target_col: str,
+    model_type: str,
+    model_params: Dict[str, Any],
+    random_state: int,
+    store: Optional[ModelStore],
+) -> BaseEstimator:
+    """
+    Retrieve a cached estimator or fit and store a new one.
+
+    Parameters
+    ----------
+    key : CacheKey
+        Cache key used to identify the trained model.
+    df_train : pd.DataFrame
+        Training data used to fit the model.
+    x_cols : List[str]
+        Feature column names used for model training.
+    target_col : str
+        Target column name used for model training.
+    model_type : str
+        Model type (e.g., "logistic_regression").
+    model_params : Dict[str, Any]
+        Model hyperparameter settings.
+    random_state : int
+        Random seed for model training.
+    store : Optional[ModelStore]
+        Model store used for caching. If None, the model is
+        trained without caching.
+
+    Returns
+    -------
+    BaseEstimator
+        Cached or newly trained estimator.
+    """
+    model = store.get(key) if store is not None else None
+
+    if model is None:
+        X_train = df_train[x_cols]
+        y_train = df_train[target_col]
+
+        model = _build_model(
+            model_name=model_type,
+            params=model_params,
+            random_state=random_state,
+        )
+        model.fit(X_train, y_train)
+
+        if store is not None:
+            store.set(key, model)
+
+    return model
+
+
 def predict_overall_ssa(
         Ca: Dict[str, int],
         df_train: pd.DataFrame,
@@ -200,12 +256,12 @@ def predict_overall_ssa(
         random_state: int = 42,
 ) -> Tuple[int, float]:
     """
-    predict overall score for SSA using answered/complemented items Ca.
+    Predict the overall score for SSA using answered/complemented items Ca.
     Parameters:
     ----------
         Ca: Dict[str, int]
             answered or complemented items
-        df_train: pd.DataFrame 
+        df_train: pd.DataFrame
             training data used for prediction
         cfg: Dict[str, Any]
             configuration dictionary
@@ -218,7 +274,7 @@ def predict_overall_ssa(
     Returns:
     -------
         pred: int
-            predicted overall score  
+            predicted overall score
         confidence: float
             prediction confidence
     """
@@ -234,7 +290,7 @@ def predict_overall_ssa(
 
     if overall_col is None or not item_cols:
         raise ValueError("overall_col and item_cols must be specified in config for SSA.")
-    
+
     _validate_columns_exist(df_train, item_cols + [overall_col], "training data (SSA overall)")
 
     missing_ca = [c for c in item_cols if c not in Ca]
@@ -256,16 +312,16 @@ def predict_overall_ssa(
         frozen_params
     )
 
-    model = store.get(key) if store is not None else None
-    # if model is not in cache, create and train a new one
-    if model is None:
-        # create training data
-        X_train = df_train[item_cols]
-        y_train = df_train[overall_col]
-        model = _build_model(model_name=model_type, params=model_params, random_state=random_state)
-        model.fit(X_train, y_train)
-        if store is not None:
-            store.set(key, model)
+    model = _get_or_fit_model(
+        key=key,
+        df_train=df_train,
+        x_cols=item_cols,
+        target_col=overall_col,
+        model_type=model_type,
+        model_params=model_params,
+        random_state=random_state,
+        store=store,
+    )
 
     # predict overall score
     x_values = [Ca[c] for c in item_cols]
@@ -276,6 +332,7 @@ def predict_overall_ssa(
     )
 
     return pred, confidence
+
 
 def predict_overall_dsa(
         Pra: int,
@@ -288,7 +345,7 @@ def predict_overall_dsa(
         random_state: int = 42,
 ) -> Tuple[int, float]:
     """
-    predict overall score for DSA using past overall Pra, past checklist Pca, and answered/complemented items Ca.
+    Predict the overall score for DSA using past overall Pra, past checklist Pca, and answered/complemented items Ca.
     Parameters:
     ----------
         Pra: int
@@ -297,7 +354,7 @@ def predict_overall_dsa(
             past checklist results
         Ca: Dict[str, int]
             answered or complemented items
-        df_train: pd.DataFrame 
+        df_train: pd.DataFrame
             training data used for prediction
         cfg: Dict[str, Any]
             configuration dictionary
@@ -310,7 +367,7 @@ def predict_overall_dsa(
     Returns:
     -------
         pred: int
-            predicted overall score  
+            predicted overall score
         confidence: float
             prediction confidence
     """
@@ -327,10 +384,10 @@ def predict_overall_dsa(
 
     if pra_col is None or not pca_cols or not ca_cols or ra_col is None:
         raise ValueError("pra_col, pca_cols, ca_cols and ra_col must be specified in config for DSA.")
-    
+
     X_cols = [pra_col] + pca_cols + ca_cols
     _validate_columns_exist(df_train, X_cols + [ra_col], "training data (DSA overall)")
-    
+
     missing_pca = [c for c in pca_cols if c not in Pca]
     missing_ca = [c for c in ca_cols if c not in Ca]
     if missing_pca or missing_ca:
@@ -348,19 +405,19 @@ def predict_overall_dsa(
         tuple(X_cols),
         str(model_type),
         frozen_params
-    )            
+    )
 
-    model = store.get(key) if store is not None else None
-    # if model is not in cache, create and train a new one
-    if model is None:
-        # create training data
-        X_train = df_train[X_cols]
-        y_train = df_train[ra_col]
-        model = _build_model(model_name=model_type, params=model_params, random_state=random_state)
-        model.fit(X_train, y_train)
-        if store is not None:
-            store.set(key, model)
-    
+    model = _get_or_fit_model(
+        key=key,
+        df_train=df_train,
+        x_cols=X_cols,
+        target_col=ra_col,
+        model_type=model_type,
+        model_params=model_params,
+        random_state=random_state,
+        store=store,
+    )
+
     # predict overall score
     x_values: List[int] = []
     for c in X_cols:
@@ -379,9 +436,10 @@ def predict_overall_dsa(
 
     return pred, confidence
 
+
 def predict_item_ssa(
-        Ca: Dict[str, int], 
-        C: List[str], 
+        Ca: Dict[str, int],
+        C: List[str],
         df_train: pd.DataFrame,
         cfg: Dict[str, Any],
         fold: int,
@@ -389,14 +447,14 @@ def predict_item_ssa(
         random_state: int = 42
     ) -> Tuple[Dict[str, int], Dict[str, float]]:
     """
-    predict unanswered items C one by one using answered/complemented items Ca.
+    Predict unanswered items C one by one using answered/complemented items Ca.
     Parameters:
     ----------
         Ca: Dict[str, int]
             answered or complemented items
         C: List[str]
             remaining questions
-        df_train: pd.DataFrame 
+        df_train: pd.DataFrame
             training data used for prediction
         cfg: Dict[str, Any]
             configuration dictionary
@@ -437,16 +495,16 @@ def predict_item_ssa(
         try:
             if item not in df_train.columns:
                 raise ValueError(f"Target column '{item}' not found in training data.")
-            
+
             # columns used as features for training
             x_cols: List[str] = [c for c in ca_cols_exist if c != item]
             if not x_cols:
                 raise ValueError("No usable features for prediction (x_cols is empty).")
-            
+
             missing = [c for c in x_cols if c not in Ca]
             if missing:
                 raise ValueError(f"Missing features in Ca: {missing}")
-            
+
             key = _cache_key(
                 "ssa",
                 "item",
@@ -458,20 +516,17 @@ def predict_item_ssa(
                 frozen_params
             )
 
-            model = store.get(key) if store is not None else None
-            # if model is not in cache, create and train a new one
-            if model is None:
-                X_train = df_train[x_cols]
-                y_train = df_train[item]
-                model = _build_model(
-                    model_name=model_type,
-                    params=model_params,
-                    random_state=random_state
-                )
-                model.fit(X_train, y_train)
-                if store is not None:
-                    store.set(key, model)
-                
+            model = _get_or_fit_model(
+                key=key,
+                df_train=df_train,
+                x_cols=x_cols,
+                target_col=item,
+                model_type=model_type,
+                model_params=model_params,
+                random_state=random_state,
+                store=store,
+            )
+
             # predict the question item
             x_values = [Ca[c] for c in x_cols]
             pred, confidence = _predict_with_model(model, x_cols, x_values)
@@ -492,11 +547,12 @@ def predict_item_ssa(
 
     return preds, confidences
 
+
 def predict_item_dsa(
-        Pra: int, 
-        Pca: Dict[str, int], 
-        Ca: Dict[str, int], 
-        C: List[str], 
+        Pra: int,
+        Pca: Dict[str, int],
+        Ca: Dict[str, int],
+        C: List[str],
         df_train: pd.DataFrame,
         cfg: Dict[str, Any],
         fold: int,
@@ -504,7 +560,7 @@ def predict_item_dsa(
         random_state: int = 42
     ) -> Tuple[Dict[str, int], Dict[str, float]]:
     """
-    predict unanswered items C one by one using past overall Pra, past checklist Pca, and answered/complemented items Ca.
+    Predict unanswered items C one by one using past overall Pra, past checklist Pca, and answered/complemented items Ca.
     Parameters:
     ----------
         Pra: int
@@ -515,7 +571,7 @@ def predict_item_dsa(
             answered or complemented items
         C: List[str]
             remaining question items
-        df_train: pd.DataFrame 
+        df_train: pd.DataFrame
             training data used for prediction
         cfg: Dict[str, Any]
             configuration dictionary
@@ -574,7 +630,7 @@ def predict_item_dsa(
 
             # features used for training
             x_cols: List[str] = [pra_col] + pca_cols + [c for c in ca_cols_exist if c != item]
-            
+
             missing: List[str] = []
 
             # columns needed in Ca
@@ -583,7 +639,7 @@ def predict_item_dsa(
 
             if missing:
                 raise ValueError(f"Missing features in Pca/Ca: {missing}")
-            
+
             key = _cache_key(
                 "dsa",
                 "item",
@@ -595,20 +651,17 @@ def predict_item_dsa(
                 frozen_params
             )
 
-            model = store.get(key) if store is not None else None
-            # if model is not in cache, create and train a new one
-            if model is None:
-                X_train = df_train[x_cols]
-                y_train = df_train[item]
-                model = _build_model(
-                    model_name=model_type,
-                    params=model_params,
-                    random_state=random_state
-                )
-                model.fit(X_train, y_train)
-                if store is not None:
-                    store.set(key, model)
-                
+            model = _get_or_fit_model(
+                key=key,
+                df_train=df_train,
+                x_cols=x_cols,
+                target_col=item,
+                model_type=model_type,
+                model_params=model_params,
+                random_state=random_state,
+                store=store,
+            )
+
             # predict the question item
             x_values: List[int] = []
             for c in x_cols:
@@ -634,5 +687,5 @@ def predict_item_dsa(
             mode_series = df_train[item].mode(dropna=True)
             preds[item] = int(mode_series.iloc[0]) if not mode_series.empty else 0
             confidences[item] = 0.0
-        
+
     return preds, confidences
