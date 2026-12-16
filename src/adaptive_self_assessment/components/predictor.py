@@ -190,6 +190,33 @@ def _cache_key(*parts: Any) -> Tuple[Hashable, ...]:
     return tuple(normalize(p) for p in parts)
 
 
+def _constant_target_value(target: pd.Series, model_type: str) -> Optional[int]:
+    """
+    Return the only observed training label if it prevents model fitting.
+
+    Logistic regression requires at least two classes. Callers assign such items
+    zero confidence, so they are asked rather than imputed (unless RC is zero).
+    Other model types handle a single class themselves.
+
+    Parameters
+    ----------
+    target : pd.Series
+        Training labels of the item to predict.
+    model_type : str
+        Item model type (e.g., "logistic_regression").
+
+    Returns
+    -------
+    Optional[int]
+        The constant label, or None if a model can be fitted.
+    """
+    if model_type != "logistic_regression" or target.nunique(dropna=False) != 1:
+        return None
+    if target.isna().any():
+        return None  # all labels missing: let fitting report the invalid data
+    return int(target.iloc[0])
+
+
 def _get_or_fit_model(
     key: CacheKey,
     df_train: pd.DataFrame,
@@ -492,58 +519,58 @@ def predict_item_ssa(
 
     # predict each item
     for item in C:
-        try:
-            if item not in df_train.columns:
-                raise ValueError(f"Target column '{item}' not found in training data.")
+        if item not in df_train.columns:
+            raise ValueError(f"Target column '{item}' not found in training data.")
 
-            # columns used as features for training
-            x_cols: List[str] = [c for c in ca_cols_exist if c != item]
-            if not x_cols:
-                raise ValueError("No usable features for prediction (x_cols is empty).")
-
-            missing = [c for c in x_cols if c not in Ca]
-            if missing:
-                raise ValueError(f"Missing features in Ca: {missing}")
-
-            key = _cache_key(
-                "ssa",
-                "item",
-                int(fold),
-                int(random_state),
-                str(item),
-                tuple(x_cols),
-                model_type,
-                frozen_params
-            )
-
-            model = _get_or_fit_model(
-                key=key,
-                df_train=df_train,
-                x_cols=x_cols,
-                target_col=item,
-                model_type=model_type,
-                model_params=model_params,
-                random_state=random_state,
-                store=store,
-            )
-
-            # predict the question item
-            x_values = [Ca[c] for c in x_cols]
-            pred, confidence = _predict_with_model(model, x_cols, x_values)
-            preds[item] = pred
-            confidences[item] = confidence
-
-            logger.debug(
-                f"[SSA][ITEM] fold={fold} item={item} "
-                f"pred={pred} conf={confidence:.4f} "
-                f"x_cols={x_cols} x_values={x_values}"
-            )
-
-        except Exception as e:
-            logger.exception(f"[predict_item_ssa error] target={item}: {e}")
-            mode_series = df_train[item].mode(dropna=True)
-            preds[item] = int(mode_series.iloc[0]) if not mode_series.empty else 0
+        constant = _constant_target_value(df_train[item], model_type)
+        if constant is not None:
+            logger.debug("Constant training target: item=%s value=%d", item, constant)
+            preds[item] = constant
             confidences[item] = 0.0
+            continue
+
+        # columns used as features for training
+        x_cols: List[str] = [c for c in ca_cols_exist if c != item]
+        if not x_cols:
+            raise ValueError("No usable features for prediction (x_cols is empty).")
+
+        missing = [c for c in x_cols if c not in Ca]
+        if missing:
+            raise ValueError(f"Missing features in Ca: {missing}")
+
+        key = _cache_key(
+            "ssa",
+            "item",
+            int(fold),
+            int(random_state),
+            str(item),
+            tuple(x_cols),
+            model_type,
+            frozen_params
+        )
+
+        model = _get_or_fit_model(
+            key=key,
+            df_train=df_train,
+            x_cols=x_cols,
+            target_col=item,
+            model_type=model_type,
+            model_params=model_params,
+            random_state=random_state,
+            store=store,
+        )
+
+        # predict the question item
+        x_values = [Ca[c] for c in x_cols]
+        pred, confidence = _predict_with_model(model, x_cols, x_values)
+        preds[item] = pred
+        confidences[item] = confidence
+
+        logger.debug(
+            f"[SSA][ITEM] fold={fold} item={item} "
+            f"pred={pred} conf={confidence:.4f} "
+            f"x_cols={x_cols} x_values={x_values}"
+        )
 
     return preds, confidences
 
@@ -624,68 +651,68 @@ def predict_item_dsa(
 
     # predict each item
     for item in C:
-        try:
-            if item not in df_train.columns:
-                raise ValueError(f"Target column '{item}' not found in training data.")
+        if item not in df_train.columns:
+            raise ValueError(f"Target column '{item}' not found in training data.")
 
-            # features used for training
-            x_cols: List[str] = [pra_col] + pca_cols + [c for c in ca_cols_exist if c != item]
-
-            missing: List[str] = []
-
-            # columns needed in Ca
-            ca_needed = [c for c in x_cols if c != pra_col and c not in pca_cols]
-            missing += [c for c in ca_needed if c not in Ca]
-
-            if missing:
-                raise ValueError(f"Missing features in Pca/Ca: {missing}")
-
-            key = _cache_key(
-                "dsa",
-                "item",
-                int(fold),
-                int(random_state),
-                str(item),
-                tuple(x_cols),
-                str(model_type),
-                frozen_params
-            )
-
-            model = _get_or_fit_model(
-                key=key,
-                df_train=df_train,
-                x_cols=x_cols,
-                target_col=item,
-                model_type=model_type,
-                model_params=model_params,
-                random_state=random_state,
-                store=store,
-            )
-
-            # predict the question item
-            x_values: List[int] = []
-            for c in x_cols:
-                if c == pra_col:
-                    x_values.append(Pra)
-                elif c in pca_cols:
-                    x_values.append(Pca[c])
-                else:
-                    x_values.append(Ca[c])
-
-            pred, confidence = _predict_with_model(model, x_cols, x_values)
-            preds[item] = pred
-            confidences[item] = confidence
-
-            logger.debug(
-                f"[DSA][ITEM] fold={fold} item={item} "
-                f"pred={pred} conf={confidence:.4f} "
-                f"x_cols={x_cols} x_values={x_values}"
-            )
-
-        except Exception as e:
-            logger.exception(f"[predict_item_dsa error] target={item}: {e}")
-            mode_series = df_train[item].mode(dropna=True)
-            preds[item] = int(mode_series.iloc[0]) if not mode_series.empty else 0
+        constant = _constant_target_value(df_train[item], model_type)
+        if constant is not None:
+            logger.debug("Constant training target: item=%s value=%d", item, constant)
+            preds[item] = constant
             confidences[item] = 0.0
+            continue
+
+        # features used for training
+        x_cols: List[str] = [pra_col] + pca_cols + [c for c in ca_cols_exist if c != item]
+
+        missing: List[str] = []
+
+        # columns needed in Ca
+        ca_needed = [c for c in x_cols if c != pra_col and c not in pca_cols]
+        missing += [c for c in ca_needed if c not in Ca]
+
+        if missing:
+            raise ValueError(f"Missing features in Pca/Ca: {missing}")
+
+        key = _cache_key(
+            "dsa",
+            "item",
+            int(fold),
+            int(random_state),
+            str(item),
+            tuple(x_cols),
+            str(model_type),
+            frozen_params
+        )
+
+        model = _get_or_fit_model(
+            key=key,
+            df_train=df_train,
+            x_cols=x_cols,
+            target_col=item,
+            model_type=model_type,
+            model_params=model_params,
+            random_state=random_state,
+            store=store,
+        )
+
+        # predict the question item
+        x_values: List[int] = []
+        for c in x_cols:
+            if c == pra_col:
+                x_values.append(Pra)
+            elif c in pca_cols:
+                x_values.append(Pca[c])
+            else:
+                x_values.append(Ca[c])
+
+        pred, confidence = _predict_with_model(model, x_cols, x_values)
+        preds[item] = pred
+        confidences[item] = confidence
+
+        logger.debug(
+            f"[DSA][ITEM] fold={fold} item={item} "
+            f"pred={pred} conf={confidence:.4f} "
+            f"x_cols={x_cols} x_values={x_values}"
+        )
 
     return preds, confidences
