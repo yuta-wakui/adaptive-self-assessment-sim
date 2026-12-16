@@ -7,23 +7,32 @@ Licensed under the MIT License.
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import List, Optional, Sequence
+from typing import Any, List, Mapping, Optional, Sequence
 
 import numpy as np
 import pandas as pd
-
 from sklearn.metrics import mutual_info_score
 
+from adaptive_self_assessment.components.information_gain import (
+    IGDiagnostics,
+    compute_information_gain,
+)
+from adaptive_self_assessment.components.probability_estimator import (
+    MaskedProbabilityEstimator,
+)
+
+
 class SelectionStrategy(str, Enum):
-    """
-    Question selection strategies
-    """
+    """Question selection strategies."""
+
     RANDOM = "random"
     RUBRIC_BASED_MAXREV = "rubric_based_maxrev"
     RUBRIC_BASED_MRMR = "rubric_based_mrmr"
     INTER_ITEM_RELEVANCE_ALL = "inter_item_relevance_all"
     INTER_ITEM_RELEVANCE_UNANSWERED = "inter_item_relevance_unanswered"
     INTER_ITEM_MRMR_UNANSWERED = "inter_item_mrmr_unanswered"
+    RUBRIC_BASED_IG = "rubric_based_ig"
+    INTER_ITEM_IG_UNANSWERED = "inter_item_ig_unanswered"
 
 # Strategies that follow a fixed order computed once per fold from the training data
 FIXED_STRATEGIES = {
@@ -34,31 +43,42 @@ FIXED_STRATEGIES = {
 
 # Strategies that re-score the candidates at every step from the answered set A and the
 # unanswered set U. They adapt to those *sets*, never to the respondent's answer values.
-ADAPTIVE_STRATEGIES = {
+SET_ADAPTIVE_STRATEGIES = {
     SelectionStrategy.INTER_ITEM_RELEVANCE_UNANSWERED,
     SelectionStrategy.INTER_ITEM_MRMR_UNANSWERED,
 }
 
-# Adaptive strategies that penalise redundancy against answered items
+# Backward-compatible name for the original set-adaptive strategies.
+ADAPTIVE_STRATEGIES = SET_ADAPTIVE_STRATEGIES
+
+# Value-adaptive strategies that use the respondent's available answer values.
+IG_STRATEGIES = {
+    SelectionStrategy.RUBRIC_BASED_IG,
+    SelectionStrategy.INTER_ITEM_IG_UNANSWERED,
+}
+
+# Set-adaptive strategies that subtract redundancy against answered items
 REDUNDANCY_PENALISED_ADAPTIVE_STRATEGIES = {
     SelectionStrategy.INTER_ITEM_MRMR_UNANSWERED,
 }
+
 
 class QuestionSelector:
     """
     Question selector for adaptive self-assessment.
 
-    Each selector instance maintains its own random number generator (RNG) state to ensure
-    reproducibility and independence across users or folds.
+    Each selector maintains its own random number generator and IG diagnostics.
+    Fold-specific statistics and probability models are shared across respondents.
     """
 
     def __init__(
-            self,
-            strategy: SelectionStrategy = SelectionStrategy.RANDOM,
-            seed: Optional[int] = None,
-            importance_order: Optional[List[str]] = None,
-            redundancy: Optional[pd.DataFrame] = None,
-        ):
+        self,
+        strategy: SelectionStrategy = SelectionStrategy.RANDOM,
+        seed: Optional[int] = None,
+        importance_order: Optional[List[str]] = None,
+        redundancy: Optional[pd.DataFrame] = None,
+        ig_estimator: Optional[MaskedProbabilityEstimator] = None,
+    ) -> None:
         """
         Initialize the QuestionSelector.
 
@@ -74,25 +94,40 @@ class QuestionSelector:
             Inter-Item Relevance (All)).
         redundancy : Optional[pd.DataFrame]
             Square matrix of inter-item mutual information I(Q_i; Q_j), indexed and
-            columned by item name. Required for adaptive strategies, which re-score the
+            columned by item name. Required for set-adaptive strategies, which re-score the
             candidates at every step.
+        ig_estimator : Optional[MaskedProbabilityEstimator]
+            Fold-specific probability models required by IG strategies.
         """
         self.strategy = SelectionStrategy(strategy)
         self.rng = np.random.default_rng(seed)
         self.importance_order = importance_order
         self.redundancy = redundancy
+        self.ig_estimator = ig_estimator
+        self.ig_diagnostics = IGDiagnostics() if self.strategy in IG_STRATEGIES else None
+        self.last_ig_scores: Optional[dict[str, float]] = None
 
         if self.strategy in FIXED_STRATEGIES and importance_order is None:
             raise ValueError(
                 f"importance_order must be provided for strategy '{strategy}'."
             )
 
-        if self.strategy in ADAPTIVE_STRATEGIES and redundancy is None:
+        if self.strategy in SET_ADAPTIVE_STRATEGIES and redundancy is None:
             raise ValueError(
                 f"redundancy must be provided for strategy '{strategy}'."
             )
 
-    def select(self, C: List[str], A: Optional[Sequence[str]] = None) -> str:
+        if self.strategy in IG_STRATEGIES and ig_estimator is None:
+            raise ValueError(f"ig_estimator must be provided for strategy '{strategy}'.")
+
+    def select(
+        self,
+        C: List[str],
+        A: Optional[Sequence[str]] = None,
+        *,
+        known: Optional[Mapping[str, int]] = None,
+        past: Optional[Mapping[str, int]] = None,
+    ) -> str:
         """
         Select a question item from the remaining list C based on the selector's strategy.
 
@@ -103,15 +138,24 @@ class QuestionSelector:
         A : Optional[Sequence[str]]
             Items already answered by the respondent or complemented above the confidence
             threshold, i.e. A. Only the *membership* of A is used, never the answer values.
-            Ignored by every strategy except Inter-Item mRMR (Unanswered).
+            Used by set-adaptive strategies for validation and redundancy.
+        known : Optional[Mapping[str, int]]
+            Actual and complemented current item values. Required for IG
+            strategies; an empty mapping represents no available current items.
+            Ignored by the other strategies.
+        past : Optional[Mapping[str, int]]
+            Past DSA item and overall values. Used only by IG strategies.
+
         Returns
-            str
+        -------
+        str
             Selected question item
+
         Raises
         -------
         ValueError
-            If 'C' is empty, if no item in importance_order is found in C, or if an item of
-            C is missing from the redundancy matrix
+            If C is empty, required selection information is missing, or the
+            response state is invalid.
         NotImplementedError
             If the strategy is not implemented
         """
@@ -131,10 +175,86 @@ class QuestionSelector:
                 "Ensure importance_order covers all item columns."
             )
 
-        if self.strategy in ADAPTIVE_STRATEGIES:
+        if self.strategy in SET_ADAPTIVE_STRATEGIES:
             return self._select_adaptive(C, A)
 
+        if self.strategy in IG_STRATEGIES:
+            if known is None:
+                raise ValueError("IG selection requires available current item values.")
+            if A is not None and set(A) != set(known):
+                raise ValueError("A and known must identify the same available items.")
+            return self._select_ig(C, known, past)
+
         raise NotImplementedError(f"Unknown selection strategy: {self.strategy}")
+
+    def _select_ig(
+        self,
+        C: List[str],
+        known: Mapping[str, int],
+        past: Optional[Mapping[str, int]],
+    ) -> str:
+        """Select the candidate maximizing directly estimated information gain.
+
+        Parameters
+        ----------
+        C : List[str]
+            Remaining unanswered and unimputed current items.
+        known : Mapping[str, int]
+            Available current item values.
+        past : Optional[Mapping[str, int]]
+            Always-available DSA past features, or None for SSA.
+
+        Returns
+        -------
+        str
+            Selected candidate. Ties follow configuration order. A single
+            remaining candidate bypasses IG calculation. Negative scores
+            are retained, and the maximum is selected even if all are negative.
+
+        Raises
+        ------
+        RuntimeError
+            If the IG estimator or diagnostics have not been initialized.
+        ValueError
+            If remaining and known items do not partition the configured items,
+            or past feature columns do not match the fitted models.
+        """
+        estimator = self.ig_estimator
+        diagnostics = self.ig_diagnostics
+        if estimator is None or diagnostics is None:
+            raise RuntimeError("IG selection has not been initialized.")
+        candidates = set(C)
+        if not C or len(candidates) != len(C) or candidates & set(known):
+            raise ValueError("Remaining items must be distinct and not already available.")
+        if candidates | set(known) != set(estimator.item_cols):
+            raise ValueError("Remaining and available items must partition the configured items.")
+        if set(past or {}) != set(estimator.past_cols):
+            raise ValueError("Past response columns do not match the fitted IG models.")
+
+        if len(C) == 1:
+            self.last_ig_scores = None
+            diagnostics.bypassed_steps += 1
+            return C[0]
+
+        if self.strategy == SelectionStrategy.RUBRIC_BASED_IG:
+            objective = "rubric"
+        elif self.strategy == SelectionStrategy.INTER_ITEM_IG_UNANSWERED:
+            objective = "items"
+        else:
+            raise NotImplementedError(f"Unknown IG strategy: {self.strategy}")
+
+        scores = compute_information_gain(
+            estimator=estimator,
+            candidates=C,
+            known=known,
+            past=past,
+            objective=objective,
+        )
+        diagnostics.record(scores)
+        self.last_ig_scores = scores
+        # The score dictionary follows configuration order. max keeps the
+        # first maximal candidate even when every score is negative.
+        return max(scores, key=scores.__getitem__)
 
     def _select_adaptive(self, C: List[str], A: Optional[Sequence[str]]) -> str:
         """
@@ -475,7 +595,7 @@ def _mrmr_order(
 
 @dataclass(frozen=True)
 class SelectionPreparation:
-    """Fold-specific statistics for constructing per-user question selectors.
+    """Fold-specific statistics and models for per-user question selectors.
 
     Attributes
     ----------
@@ -483,10 +603,13 @@ class SelectionPreparation:
         Fixed item order, if required by the strategy.
     redundancy : Optional[pd.DataFrame]
         Inter-item mutual information matrix, if required by the strategy.
+    ig_estimator : Optional[MaskedProbabilityEstimator]
+        Fold-specific probability models for value-adaptive IG strategies.
     """
 
     importance_order: Optional[List[str]] = None
     redundancy: Optional[pd.DataFrame] = None
+    ig_estimator: Optional[MaskedProbabilityEstimator] = None
 
 
 def prepare_selection(
@@ -494,12 +617,17 @@ def prepare_selection(
     item_cols: List[str],
     target_col: str,
     strategy: SelectionStrategy,
+    *,
+    past_cols: Sequence[str] = (),
+    random_state: int = 42,
+    fold: int = 0,
+    ig_config: Optional[Mapping[str, Any]] = None,
 ) -> SelectionPreparation:
     """Prepare selection statistics once per fold using training data only.
 
     Fixed strategies obtain an item ordering; set-adaptive strategies obtain an
-    inter-item mutual-information matrix. Random selection needs neither.
-    This preserves the original selection algorithms and their tie-breaking.
+    inter-item mutual-information matrix. IG strategies fit target-specific
+    probability models. Random selection requires no statistics.
 
     Parameters
     ----------
@@ -511,12 +639,19 @@ def prepare_selection(
         Overall assessment column name.
     strategy : SelectionStrategy
         Question selection strategy.
+    past_cols : Sequence[str]
+        Always-available past feature columns for DSA IG only.
+    random_state : int
+        CV seed used to derive a separate IG training seed.
+    fold : int
+        Cross-validation fold number used to derive the IG seed.
+    ig_config : Optional[Mapping[str, Any]]
+        IG settings: masks_per_row and logistic regression model_params.
 
     Returns
     -------
     SelectionPreparation
-        Fixed item order, inter-item mutual information matrix, or empty
-        preparation for random selection.
+        Statistics or fitted models required by the chosen strategy.
     """
     strategy = SelectionStrategy(strategy)
     if strategy in FIXED_STRATEGIES:
@@ -528,10 +663,31 @@ def prepare_selection(
                 strategy=strategy,
             )
         )
-    if strategy in ADAPTIVE_STRATEGIES:
+    if strategy in SET_ADAPTIVE_STRATEGIES:
         return SelectionPreparation(
             redundancy=compute_redundancy_matrix(
                 df_train=train_df, item_cols=item_cols,
+            )
+        )
+    if strategy in IG_STRATEGIES:
+        settings = dict(ig_config or {})
+        unknown = set(settings) - {"masks_per_row", "model_params"}
+        if unknown:
+            raise ValueError(f"Unknown information_gain settings: {sorted(unknown)}.")
+        # Derive a reproducible IG-specific seed independent of user selection.
+        seed = int(
+            np.random.SeedSequence([random_state, fold, 0x4947])
+            .generate_state(1)[0]
+        )
+        return SelectionPreparation(
+            ig_estimator=MaskedProbabilityEstimator.fit(
+                train_df,
+                item_cols,
+                target_col,
+                past_cols=past_cols,
+                masks_per_row=settings.get("masks_per_row", 8),
+                random_state=seed,
+                model_params=settings.get("model_params"),
             )
         )
     return SelectionPreparation()
