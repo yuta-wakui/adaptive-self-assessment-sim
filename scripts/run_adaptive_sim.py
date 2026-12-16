@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 """
 Run adaptive self-assessment simulations.
 This script executes simulations for SSA and DSA based on the provided configuration file.
@@ -8,68 +6,79 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: scripts/run_adaptive_sim.py
-# Author: Yuta Wakui
-# Date: 2026-01-29
-# Description: Run adaptive self-assessment simulations based on configuration.
-
-import os
-import pandas as pd
 import argparse
-import yaml
+import os
 import warnings
-
 from datetime import datetime
-from typing import Any, Dict, List, Tuple, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+import yaml
 from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
 
-from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.components.selector import IG_STRATEGIES
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
-from adaptive_self_assessment.simulation.common import load_app_config, summarize_prediction_metrics, summarize_log_stats
+from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.common import (
+    load_app_config,
+    summarize_ig_diagnostics,
+    summarize_log_stats,
+    summarize_prediction_metrics,
+)
 
 
 def _parse_args() -> argparse.Namespace:
-    """
-    parse command-line arguments.
-    Returns:
+    """Parse command-line arguments.
+
+    Returns
     -------
     argparse.Namespace
-        parsed arguments
+        Parsed arguments containing the configuration path.
     """
     p = argparse.ArgumentParser()
     p.add_argument("--config", type=str, required=True, help="Path to the config file")
     return p.parse_args()
 
+
 def _load_config(config_path: str = "configs/config.yaml") -> Dict[str, Any]:
-    """
-    load configuration from a YAML file.
-    
-    Parameters:
+    """Load a YAML configuration file.
+
+    Parameters
     ----------
-    config_path: str
-        path to the configuration file (default: "configs/config.yaml")
-    Returns:
+    config_path : str
+        Path to the YAML configuration file.
+
+    Returns
     -------
-    cfg: Dict[str, Any] 
-        configuration dictionary loaded from the file
+    Dict[str, Any]
+        Configuration mapping.
+
+    Raises
+    ------
+    ValueError
+        If the YAML root is not a dictionary.
     """
-    with open(config_path, 'r', encoding='utf-8') as f:
+    with open(config_path, "r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
+    if not isinstance(cfg, dict):
+        raise ValueError("Configuration must be a YAML mapping.")
     return cfg
 
+
 def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
-    """
-    calculate the mean of a specified column in a DataFrame.
-    Parameters:
-    -----------
-    df: pd.DataFrame
-        dataframe to calculate the mean from    
-    col: str
-        column name to calculate the mean
-    Returns:
+    """Calculate the mean of a column, excluding missing values.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        DataFrame containing the column.
+    col : str
+        Column name.
+
+    Returns
     -------
     Optional[float]
-        mean value of the specified column, or None if the column does not exist or is empty
+        Mean value, or None if no valid values exist.
     """
     if col not in df.columns or df.empty:
         return None
@@ -78,37 +87,38 @@ def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
         return None
     return float(s.mean())
 
-def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
-    """
-    run adaptive self-assessment simulations based on the provided configuration file.
-    Parameters:
-    -----------
-        config_path: str
-            path to the configuration file
-    Returns:
-    -------
-        results_df: pd.DataFrame
-            summary of simulation results
-        logs_all_df: pd.DataFrame
-            detailed logs for all users (if saved), otherwise None
-    """
 
+def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
+    """Run cross-validated adaptive self-assessment simulations.
+
+    Parameters
+    ----------
+    config_path : str
+        Path to the YAML configuration file.
+
+    Returns
+    -------
+    pd.DataFrame
+        Summary metrics for the full cross-validation run.
+    Optional[pd.DataFrame]
+        Combined respondent logs if log saving is enabled, otherwise None.
+    """
     # load config
     cfg = _load_config(config_path)
     app = load_app_config(cfg)
 
-    # execution mode（SSA/DSA)
+    # Execution mode (SSA/DSA)
     mode: str = str(cfg.get("mode", "ssa")).lower()
     if mode not in ("ssa", "dsa"):
         raise ValueError(f"Unsupported mode: {mode} (expected 'ssa' or 'dsa')")
 
-    # choose ws config
+    # Select the assessment data configuration.
     if mode == "ssa":
-        ws = app.ssa_data
-        ra_col = ws.overall_col
+        data_config = app.ssa_data
+        ra_col = data_config.overall_col
     else:
-        ws = app.dsa_data
-        ra_col = ws.current_overall_col
+        data_config = app.dsa_data
+        ra_col = data_config.current_overall_col
 
     # model type
     item_model_type = app.item_model.type
@@ -121,10 +131,10 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
     RC_THRESHOLD: float = float(app.thresholds.rc)
     RI_THRESHOLD: float = float(app.thresholds.ri)
     rc_str = str(RC_THRESHOLD).replace(".", "p")
-    ri_str = str(RI_THRESHOLD).replace(".", "p")    
+    ri_str = str(RI_THRESHOLD).replace(".", "p")
 
     # data settings
-    input_path: str = ws.input_path
+    input_path: str = data_config.input_path
     skill_name: str = app.common_data.skill_name
     ignore_items: List[str] = app.common_data.ignore_items
 
@@ -168,8 +178,10 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
     print(f"input: {input_path}")
     print(f"skill: {skill_name}")
     print(f"model(item): {item_model_type}")
-    print(f"model(overall): {overall_model_type}") 
+    print(f"model(overall): {overall_model_type}")
     print(f"question_selection.strategy: {selector_strategy.value}")
+    if selector_strategy in IG_STRATEGIES:
+        print(f"question_selection.information_gain: {app.selector.information_gain}")
     print(f"thresholds: RC={RC_THRESHOLD}, RI={RI_THRESHOLD}")
     if cv_method == "loo":
         print(f"cv: method=loo, seed={random_seed}")
@@ -183,7 +195,7 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
     drop_cols = [col for col in ignore_items if col in df.columns]
     if drop_cols:
         df = df.drop(columns=drop_cols)
-        print(f"Dropped ignore_items columns: {drop_cols}") 
+        print(f"Dropped ignore_items columns: {drop_cols}")
 
     print(f"\n==== {mode.upper()}: {skill_name} ====")
     print(f"csv: {input_path}")
@@ -201,7 +213,6 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
         n_splits = K
 
     fold_results: List[Dict[str, Any]] = []
-    all_fold_results: List[Dict[str, Any]] = []
     all_logs: List[pd.DataFrame] = []
 
     # CV execution
@@ -226,15 +237,17 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
 
     df_fold = pd.DataFrame(fold_results)
 
-    if save_fold_results:
-        all_fold_results.extend(fold_results)
+    # Combine respondent logs once, independently of whether CSV logs are saved.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        logs_all = pd.concat(all_logs, ignore_index=True)
+
+    # Pool counts and scores across folds rather than averaging fold-level rates.
+    ig_stats = summarize_ig_diagnostics(logs_all)
 
     # compute overall metrics
     if cv_method == "loo":
         # calculate metrics from all logs combined
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            logs_all = pd.concat(all_logs, ignore_index=True)
         pred_logs = logs_all[["actual_ra", "predicted_ra", "is_confident"]].copy()
 
         if mode == "ssa":
@@ -293,6 +306,7 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
         "accuracy_all": accuracy_all,
         "f1_macro_all": f1_macro_all,
         "avg_response_time": avg_response_time,
+        **ig_stats,
     }
 
     results_df = pd.DataFrame([row])
@@ -302,6 +316,11 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
     print(f"reduction_rate: {results_df['avg_reduction_rate'].iloc[0]*100:.1f}%")
     print(f"accuracy_all: {results_df['accuracy_all'].iloc[0]:.4f}")
     print(f"f1_macro_all: {results_df['f1_macro_all'].iloc[0]:.4f}")
+
+    if ig_stats:
+        print("\nIG diagnostics (scores in bits):")
+        for name, value in ig_stats.items():
+            print(f"{name}: {value}")
 
     # output directory
     subdir = os.path.join(output_dir, mode, "sim_results")
@@ -317,23 +336,20 @@ def run_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFra
         out_path = os.path.join(subdir, out_name)
         results_df.to_csv(out_path, index=False)
         print(f"\nSaved results to: {out_path}")
-    
+
     # save fold results CSV
-    if save_fold_results and all_fold_results:
+    if save_fold_results and fold_results:
         os.makedirs(subdir, exist_ok=True)
-        
-        fold_df = pd.DataFrame(all_fold_results)
+
         fold_out_name = f"{mode}_fold_results_rc{rc_str}_ri{ri_str}{suffix}.csv"
         fold_out_path = os.path.join(subdir, fold_out_name)
-        fold_df.to_csv(fold_out_path, index=False)
+        df_fold.to_csv(fold_out_path, index=False)
         print(f"Saved fold results to: {fold_out_path}")
-    
+
     # save user logs
     logs_all_df: Optional[pd.DataFrame] = None
     if save_logs and all_logs:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            logs_all_df = pd.concat(all_logs, ignore_index=True)
+        logs_all_df = logs_all
 
         log_subdir = os.path.join(base_log_dir, mode)
         if timestamped:

@@ -1,7 +1,5 @@
-# -*- coding: utf-8 -*-
-
 """
-common utilities for adaptive self-assessment simulations.
+Common utilities for adaptive self-assessment simulations.
 This module provides functions for loading configurations, calculating means,
 and summarizing simulation metrics.
 
@@ -9,13 +7,11 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: src/adaptive_self_assessment/simulation/common.py
-# Author: Yuta Wakui
-# Date: 2026-01-29
-# Description: Common utilities for adaptive self-assessment simulations
-
 from dataclasses import dataclass, field
+from numbers import Integral
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score
 
@@ -70,7 +66,7 @@ class CommonDataConfig:
 class SSADataConfig:
     """Data configuration settings specific to SSA."""
     input_path: str = ""
-    overall_col: str = "" 
+    overall_col: str = ""
     item_cols: List[str] = field(default_factory=list)
 
 @dataclass(frozen=True)
@@ -84,8 +80,17 @@ class DSADataConfig:
 
 @dataclass(frozen=True)
 class SelectionConfig:
-    """Configuration for question selection strategy."""
+    """Configuration for question selection.
+
+    Attributes
+    ----------
+    strategy : SelectionStrategy
+        Question selection strategy used in the simulation.
+    information_gain : Dict[str, Any]
+        IG-specific settings, including masks_per_row and model_params.
+    """
     strategy: SelectionStrategy = SelectionStrategy.RANDOM
+    information_gain: Dict[str, Any] = field(default_factory=dict)
 
 @dataclass(frozen=True)
 class AppConfig:
@@ -207,26 +212,73 @@ def load_dsa_data_config(cfg: Dict[str, Any]) -> DSADataConfig:
     return out
 
 def load_selector_config(cfg: Dict[str, Any]) -> SelectionConfig:
-    selector = (cfg.get("question_selection", {}) or {})
+    """Load question selection and validate IG-specific settings.
+
+    Parameters
+    ----------
+    cfg : Dict[str, Any]
+        Application configuration loaded from YAML.
+
+    Returns
+    -------
+    SelectionConfig
+        Selected strategy and optional IG model settings.
+
+    Raises
+    ------
+    ValueError
+        If the strategy or IG settings are invalid.
+    """
+    selector = cfg.get("question_selection")
+    if selector is None:
+        selector = {}
+    if not isinstance(selector, dict):
+        raise ValueError("question_selection must be a dict.")
+
     raw = selector.get("strategy", SelectionStrategy.RANDOM.value)
+    ig = selector.get("information_gain")
+    if ig is None:
+        ig = {}
+    if not isinstance(ig, dict):
+        raise ValueError("question_selection.information_gain must be a dict.")
 
-    # if already enum
+    unknown = set(ig) - {"masks_per_row", "model_params"}
+    if unknown:
+        raise ValueError(
+            f"Unknown information_gain settings: {sorted(unknown, key=str)}."
+        )
+
+    settings = dict(ig)
+    if "masks_per_row" in settings:
+        masks = settings["masks_per_row"]
+        if not isinstance(masks, Integral) or isinstance(masks, bool) or masks < 1:
+            raise ValueError("information_gain.masks_per_row must be a positive integer.")
+        settings["masks_per_row"] = int(masks)
+
+    params = settings.get("model_params")
+    if params is not None:
+        if not isinstance(params, dict):
+            raise ValueError("information_gain.model_params must be a dict.")
+        if "random_state" in params:
+            raise ValueError("IG random_state is derived from the CV seed and fold.")
+        if params.get("class_weight") is not None:
+            raise ValueError("Class weighting is not supported for IG probability models.")
+        settings["model_params"] = dict(params)
+
     if isinstance(raw, SelectionStrategy):
-        return SelectionConfig(strategy=raw)
-    
-    s = str(raw).strip().lower()
+        strategy = raw
+    else:
+        name = str(raw).strip()
+        try:
+            strategy = SelectionStrategy(name.lower())
+        except ValueError:
+            try:
+                strategy = SelectionStrategy[name.upper()]
+            except KeyError:
+                raise ValueError(f"Unknown question selection strategy: {raw}") from None
 
-    # value ("random", "fixed_correlation", ...)
-    try:
-        return SelectionConfig(strategy=SelectionStrategy(s))
-    except ValueError:
-        pass
+    return SelectionConfig(strategy=strategy, information_gain=settings)
 
-    # enum name ("RANDOM", "FIXED_CORRELATION", ...)
-    try:
-        return SelectionConfig(strategy=SelectionStrategy[s.upper()])
-    except KeyError:
-        raise ValueError(f"Unknown question selection strategy: {raw}")
 
 def load_app_config(cfg: Dict[str, Any]) -> AppConfig:
     return AppConfig(
@@ -282,7 +334,7 @@ def complement_accuracy(complemented_items: Sequence[ComplementedItem]) -> Tuple
     """
     if not complemented_items:
         return None, []
-    
+
     correct_items = [item for (item, pred, _, actual) in complemented_items if pred == actual]
     return len(correct_items) / len(complemented_items), correct_items
 
@@ -421,3 +473,100 @@ def summarize_log_stats(
         "max_response_time": max_rt,
         "min_response_time": min_rt,
     }
+
+IG_COUNT_COLS = (
+    "ig_scored_steps",
+    "ig_candidate_scores",
+    "ig_negative_scores",
+    "ig_all_negative_steps",
+    "ig_bypassed_steps",
+)
+IG_SUM_COLS = ("ig_score_sum", "ig_negative_score_sum")
+IG_MIN_COLS = ("ig_min_score", "ig_negative_min_score")
+
+
+def summarize_ig_diagnostics(logs_df: pd.DataFrame) -> Dict[str, Any]:
+    """Aggregate per-respondent IG diagnostics in bits.
+
+    Rates and means are pooled using their original counts, rather than
+    averaging respondent-level rates. Non-IG logs return an empty dictionary.
+
+    Parameters
+    ----------
+    logs_df : pd.DataFrame
+        Per-respondent logs containing the fields from IGDiagnostics.as_dict().
+        Rows must represent distinct diagnostic observations for one strategy
+        and experimental condition.
+
+    Returns
+    -------
+    Dict[str, Any]
+        Pooled counts, sums, rates, means and minima. Undefined statistics
+        are None. No IG fields are returned for empty or non-IG logs.
+
+    Raises
+    ------
+    ValueError
+        If IG fields are incomplete or contain invalid aggregate inputs.
+    """
+    if logs_df is None or logs_df.empty:
+        return {}
+
+    required = (*IG_COUNT_COLS, *IG_SUM_COLS, *IG_MIN_COLS)
+    if not any(col in logs_df.columns for col in required):
+        return {}
+    validate_columns(logs_df, required, "IG logs")
+
+    counts = logs_df[list(IG_COUNT_COLS)].apply(pd.to_numeric, errors="raise")
+    sums = logs_df[list(IG_SUM_COLS)].apply(pd.to_numeric, errors="raise")
+    minima = logs_df[list(IG_MIN_COLS)].apply(pd.to_numeric, errors="raise")
+
+    # Reject missing counts and sums rather than silently dropping rows.
+    c = counts.to_numpy(dtype=float)
+    if not np.isfinite(c).all() or (c < 0).any() or (c != np.floor(c)).any():
+        raise ValueError("IG counts must be finite nonnegative integers.")
+    if not np.isfinite(sums.to_numpy(dtype=float)).all():
+        raise ValueError("IG score sums must be finite.")
+    if np.isinf(minima.to_numpy(dtype=float)).any():
+        raise ValueError("IG minima must be finite or missing.")
+
+    scored = counts["ig_scored_steps"]
+    candidates = counts["ig_candidate_scores"]
+    negative = counts["ig_negative_scores"]
+    all_negative = counts["ig_all_negative_steps"]
+    if ((negative > candidates) | (all_negative > scored)
+            | (candidates < 2 * scored)
+            | ((scored == 0) & (candidates != 0))).any():
+        raise ValueError("Inconsistent IG diagnostic counts.")
+    for count, sum_col, min_col in (
+        (candidates, "ig_score_sum", "ig_min_score"),
+        (negative, "ig_negative_score_sum", "ig_negative_min_score"),
+    ):
+        if ((count == 0) & (sums[sum_col] != 0)).any():
+            raise ValueError("IG score sum must be zero when its count is zero.")
+        if ((count == 0) != minima[min_col].isna()).any():
+            raise ValueError("IG minimum must be missing exactly when its count is zero.")
+    if ((negative > 0) & ((sums["ig_negative_score_sum"] >= 0)
+                        | (minima["ig_negative_min_score"] >= 0))).any():
+        raise ValueError("Negative IG statistics must be strictly negative.")
+
+    result = {col: int(counts[col].sum()) for col in IG_COUNT_COLS}
+    result.update({col: float(sums[col].sum()) for col in IG_SUM_COLS})
+    for col in IG_MIN_COLS:
+        valid = minima[col].dropna()
+        result[col] = float(valid.min()) if not valid.empty else None
+
+    n = result["ig_candidate_scores"]
+    n_negative = result["ig_negative_scores"]
+    n_steps = result["ig_scored_steps"]
+    result.update({
+        "ig_negative_rate": n_negative / n if n else None,
+        "ig_all_negative_step_rate": (
+            result["ig_all_negative_steps"] / n_steps if n_steps else None
+        ),
+        "ig_mean_score": result["ig_score_sum"] / n if n else None,
+        "ig_negative_mean_score": (
+            result["ig_negative_score_sum"] / n_negative if n_negative else None
+        ),
+    })
+    return result

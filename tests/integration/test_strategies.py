@@ -16,6 +16,7 @@ Licensed under the MIT License.
 
 import copy
 import os
+import sys
 from typing import Any, Callable, Dict, List, Tuple
 
 import pandas as pd
@@ -23,7 +24,7 @@ import pytest
 import yaml
 from sklearn.model_selection import train_test_split
 
-from adaptive_self_assessment.components.selector import SelectionStrategy
+from adaptive_self_assessment.components.selector import IG_STRATEGIES, SelectionStrategy
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
@@ -178,9 +179,70 @@ def test_mrmr_redundancy_term_is_active(mode, base_cfg, splits):
 )
 def test_deterministic_strategies_share_first_item(mode, strategy, base_cfg, splits):
     """
-    Non-random strategies score items from the training data only (never from the
-    respondent's answers), so every user in a fold must be asked the same first item.
+    Before any current answer is available, non-random strategies score items from the
+    training data only, so every user in a fold must be asked the same first item.
+    DSA IG is the exception: it conditions on each respondent's past assessment.
     """
+    if mode == "dsa" and strategy in IG_STRATEGIES:
+        pytest.skip("DSA IG conditions the first question on past assessment values.")
     _, logs_df = _run(mode, strategy, base_cfg, splits)
     first_items = {items[0] for items in logs_df["answered_items"]}
     assert len(first_items) == 1
+
+
+@pytest.mark.parametrize("mode", list(MODES))
+@pytest.mark.parametrize("strategy", ALL_STRATEGIES, ids=lambda s: s.value)
+def test_ig_diagnostics_are_logged_only_for_ig(mode, strategy, base_cfg, splits):
+    """Existing strategies keep their log columns; IG logs consistent diagnostics."""
+    _, logs_df = _run(mode, strategy, base_cfg, splits)
+    ig_cols = [c for c in logs_df.columns if c.startswith("ig_")]
+    if strategy not in IG_STRATEGIES:
+        assert ig_cols == []
+        return
+    steps = logs_df["ig_scored_steps"] + logs_df["ig_bypassed_steps"]
+    assert (steps == logs_df["num_answered_questions"]).all()
+
+
+@pytest.mark.parametrize("mode", list(MODES))
+@pytest.mark.parametrize("strategy", sorted(IG_STRATEGIES), ids=lambda s: s.value)
+def test_ig_selection_uses_only_available_values(
+    mode, strategy, base_cfg, splits, monkeypatch
+):
+    """The selector sees answers and imputed predictions, never hidden true values."""
+    module = sys.modules[MODES[mode][0].__module__]
+    calls = []
+
+    class RecordingSelector(module.QuestionSelector):
+        def select(self, C, A=None, *, known=None, past=None):
+            picked = super().select(C, A, known=known, past=past)
+            calls.append((id(self), self, dict(known), dict(past or {}), picked))
+            return picked
+
+    monkeypatch.setattr(module, "QuestionSelector", RecordingSelector)
+    cfg = copy.deepcopy(base_cfg)
+    cfg["question_selection"]["strategy"] = strategy.value
+    train_df, test_df = splits[mode]
+    _, logs_df = MODES[mode][0](train_df=train_df, test_df=test_df, cfg=cfg, fold=0)
+
+    by_selector = {}
+    for key, _, known, past, picked in calls:
+        by_selector.setdefault(key, []).append((known, past, picked))
+    assert len(by_selector) == len(test_df)
+
+    data_cfg = cfg["data"][mode]
+    past_cols = (
+        [] if mode == "ssa"
+        else [*data_cfg["past_item_cols"], data_cfg["past_overall_col"]]
+    )
+    for steps, (_, log), (_, user) in zip(
+        by_selector.values(), logs_df.iterrows(), test_df.iterrows()
+    ):
+        assert [picked for _, _, picked in steps] == log["answered_items"]
+        imputed = {item: pred for item, pred, *_ in log["complemented_items"]}
+        for i, (known, past, _) in enumerate(steps):
+            assert past == {c: int(user[c]) for c in past_cols}
+            answered = set(log["answered_items"][:i])
+            assert answered <= set(known)
+            for item, value in known.items():
+                expected = int(user[item]) if item in answered else imputed[item]
+                assert value == expected

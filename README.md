@@ -165,7 +165,8 @@ The framework uses CSV assessment data. Files can be placed anywhere, but the `d
 | | `folds` | int | Number of folds for k-fold cross-validation |
 | | `stratified` | bool | Whether to stratify k-fold splits |
 | | `random_seed` | int | Random seed |
-| `question_selection` | `strategy` | string | One of the six [question selection strategies](#question-selection-strategies) |
+| `question_selection` | `strategy` | string | One of the eight [question selection strategies](#question-selection-strategies) |
+| | `information_gain` | dict | Optional IG settings: `masks_per_row` (default 8) and logistic regression `model_params` |
 | `results` | `save_csv` | bool | Whether to save summary CSV results |
 | | `output_dir` | string | Result output directory |
 | | `timestamped` | bool | Whether to create timestamped directories |
@@ -177,7 +178,7 @@ The framework uses CSV assessment data. Files can be placed anywhere, but the `d
 
 ## Question selection strategies
 
-The following values are supported by `question_selection.strategy`. Mutual-information statistics, where required, are estimated using only the training data in each fold. The respondent's true unanswered values and current ground-truth rubric score are not used for question selection. Existing strategies do not directly condition their scores on observed response values.
+The following values are supported by `question_selection.strategy`. Mutual-information statistics, where required, are estimated using only the training data in each fold. The respondent's true unanswered values and current ground-truth rubric score are not used for question selection. Only the two Information Gain (IG) strategies condition their scores on available response values: actual responses, adopted imputed values and, for DSA, the previous assessment.
 
 Let $F$ be the full checklist item set, $A$ the set of answered or confidently imputed items, $U=F\\setminus A$ the unanswered set, $Y$ the rubric-based overall evaluation, and $S$ the set of items already selected while constructing the `rubric_based_mrmr` ranking.
 
@@ -189,6 +190,10 @@ Let $F$ be the full checklist item set, $A$ the set of answered or confidently i
 | `inter_item_relevance_all` | Inter-Item Relevance (All) | $\frac{1}{\vert F\vert-1}\sum_{Q_j\in F\setminus\{Q_i\}}I(Q_i;Q_j)$ | Fixed order within each fold |
 | `inter_item_relevance_unanswered` | Inter-Item Relevance (Unanswered) | $\frac{1}{\vert U\vert-1}\sum_{Q_j\in U\setminus\{Q_i\}}I(Q_i;Q_j)$ | Adapts to unanswered set $U$ |
 | `inter_item_mrmr_unanswered` | Inter-Item mRMR (Unanswered) | Previous score $-\frac{1}{\vert A\vert}\sum_{Q_j\in A}I(Q_i;Q_j)$ | Adapts to sets $A,U$ |
+| `rubric_based_ig` | Information Gain (Rubric) | Expected entropy reduction of $Y$ | Adapts to available response values |
+| `inter_item_ig_unanswered` | Information Gain (Items) | Mean expected entropy reduction of the other items in $U$ | Adapts to available response values |
+
+IG scores are expressed in bits and use dedicated logistic regression models fitted on masked training data in each fold. They are model-based estimates and can be negative. Respondent-level logs for these strategies include `ig_*` diagnostic columns.
 
 ### Compare strategies
 
@@ -220,6 +225,8 @@ Multiple skill configurations can be supplied to `--configs`. The script saves p
 | `simulation/non_adaptive_ws*.py` | Full-item assessment baselines |
 | `simulation/common.py` | Configuration validation and metric aggregation |
 | `components/selector.py` | Question selection strategies and fold-level statistics |
+| `components/information_gain.py` | Entropy, IG scores and diagnostics |
+| `components/probability_estimator.py` | Masked conditional probability models for IG |
 | `components/predictor.py` | Unanswered-item and overall evaluation prediction |
 | `components/model_store.py` | Model caching |
 | `components/rng.py` | Respondent- and fold-specific selection seeds |
@@ -229,18 +236,16 @@ The `simulation/` and `components/` modules reside in `src/adaptive_self_assessm
 
 ### Adding a question selection strategy
 
-Information Gain conditioned on response values is **not implemented**.
+`QuestionSelector.select(C, A, known=..., past=...)` receives the remaining items `C`, the names of answered or imputed items `A`, their available values `known`, and the previous assessment values `past` (DSA only). Only IG strategies use `known` and `past`.
 
-The existing API, `QuestionSelector.select(C, A)`, receives the remaining items `C` and the names of answered or imputed items `A`, not their values. Conditional Information Gain requires a safe extension of this interface to expose the appropriate observed values.
-
-The shared `prepare_selection(train_df, item_cols, target_col, strategy)` function prepares rankings or mutual-information matrices once per fold using training data only.
+The shared `prepare_selection` function prepares rankings, mutual-information matrices, or IG probability models once per fold using training data only.
 
 To add a new strategy:
 
 1. Add a value to `SelectionStrategy`.
 2. Extend `prepare_selection` to prepare any required models or statistics from training data.
-3. Extend the `QuestionSelector.select` input contract to accept response values while preserving existing behavior.
-4. Update the selection calls in `adaptive_ssa.py` and `adaptive_dsa.py` to provide the permitted response values.
+3. Implement the scoring in `QuestionSelector.select` while preserving existing behavior.
+4. If the strategy needs new inputs, update the selection calls in `adaptive_ssa.py` and `adaptive_dsa.py` to provide only permitted values.
 5. Add unit tests and compare the new strategy with existing strategies using the same folds, seeds, models, and thresholds.
 
 **Data leakage prevention:** Fit selection statistics or models only after splitting the training and test data. Never expose the test respondent's true unanswered item values or current ground-truth overall evaluation to the selector. When designing a conditional strategy, explicitly distinguish observed responses from imputed values and specify how previous assessment data is used.

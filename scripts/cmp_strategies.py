@@ -1,42 +1,73 @@
-# -*- coding: utf-8 -*-
-
-"""
-Run comparison of different question selection strategies for a single skill configuration (single cfg).
-This script allows you to compare the performance of various strategies while keeping other parameters (fold splits, model settings, thresholds) fixed across all strategies.
+"""Compare question selection strategies under fixed experimental conditions.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: scripts/cmp_strategies.py
-# Author: Yuta Wakui
-# Date: 2026-10-20
-# Description: Run comparison of different question selection strategies for a single skill configuration (single cfg).
-
-import os
-import glob
-import time
 import argparse
-import yaml
-import pandas as pd
-
+import glob
+import os
+import time
+import warnings
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from sklearn.model_selection import KFold, StratifiedKFold
 
-from adaptive_self_assessment.components.selector import SelectionStrategy
-from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+import pandas as pd
+import yaml
+from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
+
+from adaptive_self_assessment.components.selector import IG_STRATEGIES, SelectionStrategy
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
+from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.common import (
+    summarize_ig_diagnostics,
+    summarize_log_stats,
+    summarize_prediction_metrics,
+)
 
 ALL_STRATEGIES: List[str] = [s.value for s in SelectionStrategy]
 
 
 def load_config(path: str) -> Dict[str, Any]:
+    """Load a YAML configuration mapping.
+
+    Parameters
+    ----------
+    path : str
+        Path to the configuration file.
+
+    Returns
+    -------
+    Dict[str, Any]
+        Loaded configuration.
+
+    Raises
+    ------
+    ValueError
+        If the YAML root is not a mapping.
+    """
     with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        cfg = yaml.safe_load(f)
+    if not isinstance(cfg, dict):
+        raise ValueError("Configuration must be a YAML mapping.")
+    return cfg
 
 
 def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
+    """Compute the mean of non-missing values in a column.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Source data.
+    col : str
+        Column name.
+
+    Returns
+    -------
+    Optional[float]
+        Mean, or None if no values are available.
+    """
     if col not in df.columns or df.empty:
         return None
     s = df[col].dropna()
@@ -56,26 +87,31 @@ def compare_strategies(
     Compare question selection strategies for a single skill configuration (a single cfg),
     swapping only question_selection.strategy. Fold splits, model settings, and thresholds
     stay fixed at the cfg's own values and are shared across every strategy.
+    K-Fold uses fold means; LOO pools respondent predictions. IG diagnostics
+    are pooled for both CV methods.
 
-    Parameters:
-    -----------
-        cfg: Dict[str, Any]
-            Skill configuration to compare (a single skill, a single mode)
-        strategies: Optional[List[str]]
-            Strategies to compare (default: all 6 implemented strategies)
-        output_dir: str
-            Base output directory for the comparison CSV
-        save_user_logs: bool
-            Whether to save a user-log CSV per strategy
-        run_id: Optional[str]
-            Timestamp for the output directory (shared across skills when combining results)
+    Parameters
+    ----------
+    cfg : Dict[str, Any]
+        Skill configuration to compare (a single skill, a single mode)
+    strategies : Optional[List[str]]
+        Strategies to compare (default: all implemented strategies)
+    output_dir : str
+        Base output directory for the comparison CSV
+    save_user_logs : bool
+        Whether to save a user-log CSV per strategy
+    run_id : Optional[str]
+        Timestamp for the output directory (shared across skills when combining results)
 
-    Returns:
+    Returns
     -------
-        comparison_df: pd.DataFrame
-            One row per strategy
+    comparison_df : pd.DataFrame
+        One row per strategy
     """
     strategies = list(strategies) if strategies else list(ALL_STRATEGIES)
+    strategies = [SelectionStrategy(strategy).value for strategy in strategies]
+    if len(set(strategies)) != len(strategies):
+        raise ValueError("Strategies must be distinct.")
 
     # ---- mode ----
     mode = str(cfg.get("mode", "ssa")).lower()
@@ -111,16 +147,24 @@ def compare_strategies(
     overall_type: str = str(model_cfg.get("overall_model", {}).get("type", "logistic_regression"))
 
     # ---- CV ----
-    cv_cfg = cfg.get("cv", {})
+    cv_cfg = cfg.get("cv", {}) or {}
+    cv_method = str(cv_cfg.get("method", "kfold")).strip().lower()
+    if cv_method not in ("kfold", "loo"):
+        raise ValueError(f"Unsupported CV method: {cv_method}")
     K = int(cv_cfg.get("folds", 5))
-    stratified = bool(cv_cfg.get("stratified", True))
+    stratified = cv_cfg.get("stratified", True)
+    if not isinstance(stratified, bool):
+        raise ValueError("cv.stratified must be a boolean.")
     random_seed = int(cv_cfg.get("random_seed", 42))
 
-    splitter = (
-        StratifiedKFold(n_splits=K, shuffle=True, random_state=random_seed)
-        if stratified
-        else KFold(n_splits=K, shuffle=True, random_state=random_seed)
-    )
+    if cv_method == "loo":
+        splitter = LeaveOneOut()
+    else:
+        splitter = (
+            StratifiedKFold(n_splits=K, shuffle=True, random_state=random_seed)
+            if stratified
+            else KFold(n_splits=K, shuffle=True, random_state=random_seed)
+        )
 
     # ---- logging ----
     logging_cfg = cfg.get("logging", {})
@@ -137,7 +181,7 @@ def compare_strategies(
     if ra_col not in df.columns:
         raise ValueError(f"Label column '{ra_col}' not found in {input_path}")
 
-    y = df[ra_col].values if stratified else None
+    y = df[ra_col].values if cv_method == "kfold" and stratified else None
 
     # fixed splits for every strategy: this is what keeps the comparison fair
     splits = list(splitter.split(df, y))
@@ -153,11 +197,11 @@ def compare_strategies(
 
     for strategy in strategies:
         cfg_g = dict(cfg)
-        cfg_g["question_selection"] = dict(cfg.get("question_selection", {}))
+        cfg_g["question_selection"] = dict(cfg.get("question_selection", {}) or {})
         cfg_g["question_selection"]["strategy"] = strategy
 
         # prevent per-fold log saving inside sim
-        cfg_g["logging"] = dict(cfg.get("logging", {}))
+        cfg_g["logging"] = dict(cfg.get("logging", {}) or {})
         cfg_g["logging"]["save_logs"] = False
 
         print(f"\n=== {mode.upper()} [{skill_name}] strategy={strategy} ===")
@@ -188,6 +232,51 @@ def compare_strategies(
 
         df_fold = pd.DataFrame(fold_results)
 
+        # Pool diagnostics across respondents even when log saving is disabled.
+        is_ig = SelectionStrategy(strategy) in IG_STRATEGIES
+        logs_all_df = None
+        if cv_method == "loo" or is_ig or (save_user_logs and save_logs):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", FutureWarning)
+                logs_all_df = pd.concat(all_logs, ignore_index=True)
+
+        ig_stats = summarize_ig_diagnostics(logs_all_df) if is_ig else {}
+        if is_ig and not ig_stats:
+            raise ValueError(f"Missing IG diagnostics for strategy '{strategy}'.")
+
+        # Preserve fold means for K-Fold; pool predictions for LOO.
+        if cv_method == "loo":
+            total_q = len(ws_cfg["item_cols" if mode == "ssa" else "current_item_cols"])
+            pred_metrics = summarize_prediction_metrics(logs_all_df)
+            log_stats = summarize_log_stats(logs_all_df, total_questions=total_q)
+            metrics = {
+                "total_questions": total_q,
+                "avg_answered_questions": log_stats["avg_answered_questions"],
+                "avg_complemented_questions": log_stats["avg_complemented_questions"],
+                "avg_complement_accuracy": log_stats["avg_complement_accuracy"],
+                "avg_reduction_rate": log_stats["reduction_rate"],
+                "accuracy_over_threshold": pred_metrics["accuracy_over_threshold"],
+                "f1_macro_over_threshold": pred_metrics["f1_macro_over_threshold"],
+                "coverage_over_threshold": pred_metrics["coverage_over_threshold"],
+                "accuracy_all": pred_metrics["accuracy_all"],
+                "f1_macro_all": pred_metrics["f1_macro_all"],
+                "avg_response_time": log_stats["avg_response_time"],
+            }
+        else:
+            metrics = {
+                "total_questions": _calc_mean(df_fold, "total_questions"),
+                "avg_answered_questions": _calc_mean(df_fold, "avg_answered_questions"),
+                "avg_complemented_questions": _calc_mean(df_fold, "avg_complemented_questions"),
+                "avg_complement_accuracy": _calc_mean(df_fold, "avg_complement_accuracy"),
+                "avg_reduction_rate": _calc_mean(df_fold, "reduction_rate"),
+                "accuracy_over_threshold": _calc_mean(df_fold, "accuracy_over_threshold"),
+                "f1_macro_over_threshold": _calc_mean(df_fold, "f1_macro_over_threshold"),
+                "coverage_over_threshold": _calc_mean(df_fold, "coverage_over_threshold"),
+                "accuracy_all": _calc_mean(df_fold, "accuracy_all"),
+                "f1_macro_all": _calc_mean(df_fold, "f1_macro_all"),
+                "avg_response_time": _calc_mean(df_fold, "avg_response_time"),
+            }
+
         # Secondary metric "computation time" at the strategy level (wall time for the full
         # CV run); avg_response_time below is the per-respondent figure already produced by the sim.
         row: Dict[str, Any] = {
@@ -200,24 +289,15 @@ def compare_strategies(
             "overall_model": overall_type,
             "RC_THRESHOLD": RC_THRESHOLD,
             "RI_THRESHOLD": RI_THRESHOLD,
-            "num_folds": K,
-            "total_questions": _calc_mean(df_fold, "total_questions"),
-            "avg_answered_questions": _calc_mean(df_fold, "avg_answered_questions"),
-            "avg_complemented_questions": _calc_mean(df_fold, "avg_complemented_questions"),
-            "avg_complement_accuracy": _calc_mean(df_fold, "avg_complement_accuracy"),
-            "avg_reduction_rate": _calc_mean(df_fold, "reduction_rate"),
-            "accuracy_over_threshold": _calc_mean(df_fold, "accuracy_over_threshold"),
-            "f1_macro_over_threshold": _calc_mean(df_fold, "f1_macro_over_threshold"),
-            "coverage_over_threshold": _calc_mean(df_fold, "coverage_over_threshold"),
-            "accuracy_all": _calc_mean(df_fold, "accuracy_all"),
-            "f1_macro_all": _calc_mean(df_fold, "f1_macro_all"),
-            "avg_response_time": _calc_mean(df_fold, "avg_response_time"),
+            "cv_method": cv_method,
+            "num_folds": len(splits),
+            **metrics,
             "elapsed_sec": float(elapsed_sec),
+            **ig_stats,
         }
         comparison_rows.append(row)
 
-        if save_user_logs and save_logs and all_logs:
-            logs_all_df = pd.concat(all_logs, ignore_index=True)
+        if save_user_logs and save_logs and logs_all_df is not None:
 
             log_subdir = os.path.join(base_log_dir, mode, "user_logs_strategies")
             if timestamped:
@@ -247,21 +327,21 @@ def compare_strategies_across_skills(
     thresholds fixed at its own config's values; the only thing shared across skills is
     the set of strategies.
 
-    Parameters:
-    -----------
-        config_paths: List[str]
-            Paths to the skill configuration files to compare
-        strategies: Optional[List[str]]
-            Strategies to compare (default: all 6 implemented strategies)
-        output_dir: str
-            Base output directory for the comparison CSV
-        save_user_logs: bool
-            Whether to save a user-log CSV per skill-strategy pair
+    Parameters
+    ----------
+    config_paths : List[str]
+        Paths to the skill configuration files to compare
+    strategies : Optional[List[str]]
+        Strategies to compare (default: all implemented strategies)
+    output_dir : str
+        Base output directory for the comparison CSV
+    save_user_logs : bool
+        Whether to save a user-log CSV per skill-strategy pair
 
-    Returns:
+    Returns
     -------
-        combined_df: pd.DataFrame
-            One row per skill-strategy pair
+    combined_df : pd.DataFrame
+        One row per skill-strategy pair
     """
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     combined_rows: List[pd.DataFrame] = []

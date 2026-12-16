@@ -21,6 +21,7 @@ from adaptive_self_assessment.components.selector import (
     SelectionStrategy,
     FIXED_STRATEGIES,
     ADAPTIVE_STRATEGIES,
+    IG_STRATEGIES,
     compute_importance_order,
     compute_redundancy_matrix,
 )
@@ -799,7 +800,11 @@ def test_inter_item_mrmr_all_selects_the_same_candidate(cols, df):
 
 def test_strategy_sets_are_disjoint_and_cover_every_non_random_strategy():
     assert FIXED_STRATEGIES.isdisjoint(ADAPTIVE_STRATEGIES)
-    assert FIXED_STRATEGIES | ADAPTIVE_STRATEGIES | {SelectionStrategy.RANDOM} == set(SelectionStrategy)
+    assert IG_STRATEGIES.isdisjoint(FIXED_STRATEGIES | ADAPTIVE_STRATEGIES)
+    assert (
+        FIXED_STRATEGIES | ADAPTIVE_STRATEGIES | IG_STRATEGIES | {SelectionStrategy.RANDOM}
+        == set(SelectionStrategy)
+    )
 
 
 def test_inter_item_strategies_are_classified_correctly():

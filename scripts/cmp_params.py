@@ -1,24 +1,45 @@
-import os
-import pandas as pd
+"""Compare predictive model parameters under fixed experimental conditions.
+
+Copyright (c) 2026 Yuta Wakui
+Licensed under the MIT License.
+"""
+
 import argparse
-import yaml
 import copy
+import os
+import warnings
 
 from datetime import datetime
 from itertools import product
 from typing import Any, Dict, List, Optional
-from sklearn.model_selection import KFold, StratifiedKFold
+
+import pandas as pd
+import yaml
+from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
+
+from adaptive_self_assessment.components.selector import IG_STRATEGIES
+from adaptive_self_assessment.simulation.common import (
+    load_app_config,
+    summarize_ig_diagnostics,
+    summarize_log_stats,
+    summarize_prediction_metrics,
+)
 
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
 
 def load_config(path: str) -> Dict[str, Any]:
+    """Load and validate a YAML configuration mapping."""
     with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        cfg = yaml.safe_load(f)
+    if not isinstance(cfg, dict):
+        raise ValueError("Configuration must be a YAML mapping.")
+    return cfg
 
 
 def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
+    """Return the mean of non-missing values, or None."""
     if col not in df.columns or df.empty:
         return None
     s = df[col].dropna()
@@ -29,22 +50,22 @@ def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
 def _expand_grid(grid: Dict[str, Any]) -> List[Dict[str, Any]]:
     """
     Expand the parameter grid and return all parameter combinations.
-    e.g., {"C": [0.1, 1.0], "solver": ["lbfgs", "liblinear"]}  
+    e.g., {"C": [0.1, 1.0], "solver": ["lbfgs", "liblinear"]}
     -> [{"C": 0.1, "solver": "lbfgs"}, {"C": 0.1, "solver": "liblinear"},
         {"C": 1.0, "solver": "lbfgs"}, {"C": 1.0, "solver": "liblinear"}]
     """
     if not grid:
         return [{}]
-    
+
     keys = list(grid.keys())
-    values_list= []
+    values_list = []
     for k in keys:
         v = grid[k]
         values_list.append(v if isinstance(v, list) else [v])
-    
+
     combos: List[Dict[str, Any]] = []
-    for prod in product(*values_list):
-        combos.append({k: v for k, v in zip(keys, prod)})
+    for combination in product(*values_list):
+        combos.append(dict(zip(keys, combination)))
     return combos
 
 def _merge_params(base: Dict[str, Any], extra: Dict[str, Any]) -> Dict[str, Any]:
@@ -61,6 +82,31 @@ def compare_params(
     output_dir: str = "outputs/results/cmp_params",
     save_user_logs: bool = True,
 ) -> pd.DataFrame:
+    """Compare item and overall model parameter combinations.
+
+    Question selection and IG model settings remain fixed. K-Fold uses
+    fold means; LOO pools respondent predictions. IG diagnostics are pooled
+    across respondents for either CV method.
+
+    Parameters
+    ----------
+    cfg : Dict[str, Any]
+        Simulation configuration, including model parameter grids.
+    output_dir : str
+        Base directory for comparison results.
+    save_user_logs : bool
+        Whether to save respondent logs for each combination, subject to
+        the logging configuration.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per parameter combination.
+    """
+    app = load_app_config(cfg)
+    selector_strategy = app.selector.strategy
+    is_ig = selector_strategy in IG_STRATEGIES
+
     # ---- mode ----
     mode = str(cfg.get("mode", "ssa")).lower()
     if mode not in ("ssa", "dsa"):
@@ -84,7 +130,7 @@ def compare_params(
         ra_col: str = ws_cfg.get("current_overall_col", "")
     if not ra_col:
         raise ValueError(f"overall label column must be specified in config.")
-    
+
     # ---- thresholds ----
     thresholds_cfg = cfg.get("thresholds", {})
     RC_THRESHOLD: float = float(thresholds_cfg.get("RC", 0.80))
@@ -111,16 +157,19 @@ def compare_params(
     overall_param_combos = _expand_grid(overall_grid)
 
     # ---- CV ----
-    cv_cfg = cfg.get("cv", {})
-    K = int(cv_cfg.get("folds", 5))
-    stratified = bool(cv_cfg.get("stratified", True))
-    random_seed = int(cv_cfg.get("random_seed", 42))
+    cv_method = app.cv.method
+    K = app.cv.folds
+    stratified = app.cv.stratified
+    random_seed = app.cv.random_seed
 
-    splitter = (
-        StratifiedKFold(n_splits=K, shuffle=True, random_state=random_seed)
-        if stratified
-        else KFold(n_splits=K, shuffle=True, random_state=random_seed)
-    )
+    if cv_method == "loo":
+        splitter = LeaveOneOut()
+    else:
+        splitter = (
+            StratifiedKFold(n_splits=K, shuffle=True, random_state=random_seed)
+            if stratified
+            else KFold(n_splits=K, shuffle=True, random_state=random_seed)
+        )
 
     # ---- logging ----
     logging_cfg = cfg.get("logging", {})
@@ -137,9 +186,9 @@ def compare_params(
     if ra_col not in df.columns:
         raise ValueError(f"Label column '{ra_col}' not found in {input_path}")
 
-    y = df[ra_col].values if stratified else None
+    y = df[ra_col].values if cv_method == "kfold" and stratified else None
 
-    # fixed splits for all thresholds
+    # Fixed splits for all parameter combinations.
     splits = list(splitter.split(df, y))
 
     # ---- output base ----
@@ -153,12 +202,14 @@ def compare_params(
     sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
 
     total_combos = len(item_param_combos) * len(overall_param_combos)
+    if total_combos == 0:
+        raise ValueError("Parameter grids must contain at least one combination.")
     combo_no = 0
 
     for item_var in item_param_combos:
         for overall_var in overall_param_combos:
             combo_no += 1
-            # build cfg ro this combo
+            # Build the configuration for this combination.
             cfg_g = copy.deepcopy(cfg)
 
             cfg_g.setdefault("thresholds", {})
@@ -176,7 +227,7 @@ def compare_params(
             cfg_g["model"]["overall_model"]["params"] = _merge_params(overall_params_base, overall_var)
 
             # prevent per-fold log saving inside sim
-            cfg_g["logging"] = dict(cfg.get("logging", {}))
+            cfg_g["logging"] = dict(cfg.get("logging", {}) or {})
             cfg_g["logging"]["save_logs"] = False
 
             print(f"\n=== {mode.upper()} Combo {combo_no}/{total_combos} ===")
@@ -214,6 +265,52 @@ def compare_params(
 
             df_fold = pd.DataFrame(fold_results)
 
+            # Pool logs for LOO, IG diagnostics, or CSV output.
+            logs_all_df = None
+            if cv_method == "loo" or is_ig or (save_user_logs and save_logs):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", FutureWarning)
+                    logs_all_df = pd.concat(all_logs, ignore_index=True)
+
+            ig_stats = summarize_ig_diagnostics(logs_all_df) if is_ig else {}
+            if is_ig and not ig_stats:
+                raise ValueError("Missing IG diagnostics for an IG strategy.")
+
+            if cv_method == "loo":
+                total_q = len(
+                    app.ssa_data.item_cols if mode == "ssa"
+                    else app.dsa_data.current_item_cols
+                )
+                pred_metrics = summarize_prediction_metrics(logs_all_df)
+                log_stats = summarize_log_stats(logs_all_df, total_questions=total_q)
+                metrics = {
+                    "total_questions": total_q,
+                    "avg_answered_questions": log_stats["avg_answered_questions"],
+                    "avg_complemented_questions": log_stats["avg_complemented_questions"],
+                    "avg_complement_accuracy": log_stats["avg_complement_accuracy"],
+                    "avg_reduction_rate": log_stats["reduction_rate"],
+                    "accuracy_over_threshold": pred_metrics["accuracy_over_threshold"],
+                    "f1_macro_over_threshold": pred_metrics["f1_macro_over_threshold"],
+                    "coverage_over_threshold": pred_metrics["coverage_over_threshold"],
+                    "accuracy_all": pred_metrics["accuracy_all"],
+                    "f1_macro_all": pred_metrics["f1_macro_all"],
+                    "avg_response_time": log_stats["avg_response_time"],
+                }
+            else:
+                metrics = {
+                    "total_questions": _calc_mean(df_fold, "total_questions"),
+                    "avg_answered_questions": _calc_mean(df_fold, "avg_answered_questions"),
+                    "avg_complemented_questions": _calc_mean(df_fold, "avg_complemented_questions"),
+                    "avg_complement_accuracy": _calc_mean(df_fold, "avg_complement_accuracy"),
+                    "avg_reduction_rate": _calc_mean(df_fold, "reduction_rate"),
+                    "accuracy_over_threshold": _calc_mean(df_fold, "accuracy_over_threshold"),
+                    "f1_macro_over_threshold": _calc_mean(df_fold, "f1_macro_over_threshold"),
+                    "coverage_over_threshold": _calc_mean(df_fold, "coverage_over_threshold"),
+                    "accuracy_all": _calc_mean(df_fold, "accuracy_all"),
+                    "f1_macro_all": _calc_mean(df_fold, "f1_macro_all"),
+                    "avg_response_time": _calc_mean(df_fold, "avg_response_time"),
+                }
+
             row: Dict[str, Any] = {
                 "mode": mode,
                 "skill_name": skill_name,
@@ -221,23 +318,16 @@ def compare_params(
                 "cv_seed": random_seed,
                 "RC_THRESHOLD": float(RC_THRESHOLD),
                 "RI_THRESHOLD": float(RI_THRESHOLD),
-                "num_folds": K,
+                "cv_method": cv_method,
+                "num_folds": len(splits),
+                "selection_strategy": selector_strategy.value,
                 "combo_no": combo_no,
                 "item_type": item_type,
                 "overall_type": overall_type,
                 "item_params": str(item_var),
                 "overall_params": str(overall_var),
-                "total_questions": _calc_mean(df_fold, "total_questions"),
-                "avg_answered_questions": _calc_mean(df_fold, "avg_answered_questions"),
-                "avg_complemented_questions": _calc_mean(df_fold, "avg_complemented_questions"),
-                "avg_complement_accuracy": _calc_mean(df_fold, "avg_complement_accuracy"),
-                "avg_reduction_rate": _calc_mean(df_fold, "reduction_rate"),
-                "accuracy_over_threshold": _calc_mean(df_fold, "accuracy_over_threshold"),
-                "f1_macro_over_threshold": _calc_mean(df_fold, "f1_macro_over_threshold"),
-                "coverage_over_threshold": _calc_mean(df_fold, "coverage_over_threshold"),
-                "accuracy_all": _calc_mean(df_fold, "accuracy_all"),
-                "f1_macro_all": _calc_mean(df_fold, "f1_macro_all"),
-                "avg_response_time": _calc_mean(df_fold, "avg_response_time"),
+                **metrics,
+                **ig_stats,
             }
 
             # flatten variable params for easy filtering/sorting
@@ -248,8 +338,7 @@ def compare_params(
 
             comparison_rows.append(row)
 
-            if save_user_logs and save_logs and all_logs:
-                logs_all_df = pd.concat(all_logs, ignore_index=True)
+            if save_user_logs and save_logs and logs_all_df is not None:
 
                 log_subdir = os.path.join(base_log_dir, mode, "user_logs_params")
                 if timestamped:
