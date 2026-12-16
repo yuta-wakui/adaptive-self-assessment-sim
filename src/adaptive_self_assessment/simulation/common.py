@@ -337,7 +337,7 @@ def summarize_prediction_metrics(
     else:
         accuracy_over = None
         f1_over = None
-        coverage = None
+        coverage = 0.0  # defined even when no prediction is confident
 
     return {
         "accuracy_all": accuracy_all,
