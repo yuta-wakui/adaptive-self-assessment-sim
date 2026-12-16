@@ -1,4 +1,3 @@
-
 """Reproducible random seed generation for question selection.
 
 Copyright (c) 2026 Yuta Wakui
