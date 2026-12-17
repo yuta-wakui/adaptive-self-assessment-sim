@@ -4,13 +4,10 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-import os
 from collections import Counter
 from dataclasses import dataclass, field
 from numbers import Integral, Real
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-import yaml
 
 from adaptive_self_assessment.components.predictor import SUPPORTED_MODEL_TYPES
 from adaptive_self_assessment.components.selector import SelectionStrategy
@@ -457,27 +454,3 @@ def override_mode(cfg: Dict[str, Any], mode: Optional[str]) -> Dict[str, Any]:
     if mode not in MODES:
         raise ValueError(f"Unsupported mode: {mode} (expected one of {MODES})")
     return {**cfg, "mode": mode}
-
-def save_run_config(cfg: Dict[str, Any], directory: str, filename: str) -> str:
-    """Save the configuration actually used for a run as YAML.
-
-    Parameters
-    ----------
-    cfg : Dict[str, Any]
-        Configuration after applying command-line overrides.
-    directory : str
-        Output directory, created if necessary.
-    filename : str
-        Output file name.
-
-    Returns
-    -------
-    str
-        Path to the saved file, which can be passed back to the scripts.
-    """
-    os.makedirs(directory, exist_ok=True)
-    path = os.path.join(directory, filename)
-    with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
-    print(f"Saved run config to: {path}")
-    return path

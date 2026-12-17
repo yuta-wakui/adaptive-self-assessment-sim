@@ -14,11 +14,9 @@ import tempfile
 import pandas as pd
 import yaml
 
-STRATEGIES = (
-    "random", "rubric_based_maxrev", "rubric_based_mrmr",
-    "inter_item_relevance_all", "inter_item_relevance_unanswered",
-    "inter_item_mrmr_unanswered",
-)
+from adaptive_self_assessment.components.selector import SelectionStrategy
+
+STRATEGIES = tuple(s.value for s in SelectionStrategy)
 TIMING_COLUMNS = {
     "response_time", "avg_response_time", "min_response_time", "max_response_time",
     "fit_time", "selection_time", "prediction_time",
@@ -48,6 +46,12 @@ def compare_csv(before, after):
     pd.testing.assert_frame_equal(
         left[columns], right[columns], check_exact=True,
     )
+
+
+def supports_strategy(worktree, strategy):
+    """Return whether a revision implements the question selection strategy."""
+    selector = worktree / "src/adaptive_self_assessment/components/selector.py"
+    return f'"{strategy}"' in selector.read_text(encoding="utf-8")
 
 
 def run_case(worktree, cfg, case_dir):
@@ -133,6 +137,10 @@ def main():
                     status = "PASS"
                     details = ""
                     try:
+                        # A strategy added after the base revision has no reference.
+                        if not supports_strategy(worktrees["before"], strategy):
+                            status, details = "SKIP", "not implemented in the base revision"
+                            continue
                         files = {name: run_case(wt, case, case_root / name)
                                  for name, wt in worktrees.items()}
                         for kind in ("summary", "folds", "users"):
@@ -142,17 +150,20 @@ def main():
                                 raise AssertionError(f"{kind}: {exc}") from exc
                     except (AssertionError, RuntimeError) as exc:
                         status, details = "FAIL", str(exc)
-                    results.append({"mode": mode, "strategy": strategy,
-                                    "status": status, "details": details,
-                                    "base": revisions["before"], "head": revisions["after"]})
-                    pd.DataFrame(results).to_csv(output / "comparison.csv", index=False)
-                    print(f"{status}: {mode} / {strategy}", flush=True)
+                    finally:
+                        results.append({"mode": mode, "strategy": strategy,
+                                        "status": status, "details": details,
+                                        "base": revisions["before"], "head": revisions["after"]})
+                        pd.DataFrame(results).to_csv(output / "comparison.csv", index=False)
+                        print(f"{status}: {mode} / {strategy}", flush=True)
         finally:
             for wt in worktrees.values():
                 git(root, "worktree", "remove", "--force", str(wt))
-    failures = sum(r["status"] != "PASS" for r in results)
-    print(f"{len(results)-failures}/{len(results)} passed; {output / 'comparison.csv'}")
-    return int(failures != 0)
+    counts = {name: sum(r["status"] == name for r in results)
+              for name in ("PASS", "FAIL", "SKIP")}
+    print(f"{counts['PASS']} passed, {counts['FAIL']} failed, {counts['SKIP']} skipped; "
+          f"{output / 'comparison.csv'}")
+    return int(counts["FAIL"] != 0 or counts["PASS"] == 0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,121 @@
+"""Tests for the cross-validation workflow shared by the scripts.
+
+Copyright (c) 2026 Yuta Wakui
+Licensed under the MIT License.
+"""
+
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from adaptive_self_assessment.components.selector import SelectionStrategy
+from adaptive_self_assessment.simulation.experiment import (
+    load_experiment,
+    run_cross_validation,
+    summarize_metrics,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_script(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    out = yaml.safe_load((ROOT / "configs/config.yaml").read_text(encoding="utf-8"))
+    out["mode"] = "ssa"
+    data = out["data"]["ssa"]
+    data["input_path"] = str(ROOT / data["input_path"])
+    out["logging"].update(log_dir=str(tmp_path / "logs"), timestamped=False)
+    return out
+
+
+def _use_rows(cfg, tmp_path, n):
+    data = cfg["data"]["ssa"]
+    df = pd.read_csv(data["input_path"]).head(n)
+    data["input_path"] = str(tmp_path / "data.csv")
+    df.to_csv(data["input_path"], index=False)
+
+
+def test_splits_depend_only_on_data_and_cv_settings(cfg):
+    first = load_experiment(cfg).splits
+    cfg["question_selection"]["strategy"] = "rubric_based_mrmr"
+    cfg["thresholds"]["RC"] = 0.5
+    for (train_a, test_a), (train_b, test_b) in zip(first, load_experiment(cfg).splits):
+        np.testing.assert_array_equal(train_a, train_b)
+        np.testing.assert_array_equal(test_a, test_b)
+        assert not set(train_a) & set(test_a)
+
+
+@pytest.mark.parametrize("method", ["kfold", "loo"])
+def test_fold_means_for_kfold_and_pooled_respondents_for_loo(cfg, tmp_path, method):
+    _use_rows(cfg, tmp_path, 25)
+    cfg["cv"].update(method=method, stratified=False)
+    experiment = load_experiment(cfg)
+    result = run_cross_validation(experiment, cfg, adaptive=False)
+    metrics = summarize_metrics(experiment, result)
+
+    logs = result.logs
+    assert len(logs) == 25
+    if method == "loo":
+        assert len(experiment.splits) == 25
+        expected = logs["correct"].mean()
+    else:
+        expected = logs.groupby("fold")["correct"].mean().mean()
+    assert metrics["accuracy_all"] == pytest.approx(expected)
+
+
+def test_strategy_comparison_supports_loo(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 15)
+    cfg["cv"]["method"] = "loo"
+    row = _load_script("cmp_strategies").evaluate_strategy(
+        cfg, "rubric_based_maxrev", save_user_logs=True, log_run_dir=""
+    )
+    logs = pd.read_csv(next((tmp_path / "logs").rglob("*.csv")))
+    assert row["cv_method"] == "loo"
+    assert row["num_folds"] == len(logs) == 15
+    assert row["accuracy_all"] == pytest.approx(logs["correct"].mean())
+
+
+def test_ri_metrics_ignore_respondents_outside_the_evaluation():
+    logs = pd.DataFrame({
+        "actual_ra": [1, 2, 2, 0],
+        "predicted_ra": [1, 2, 1, 1],
+        "confidence": [0.9, 0.9, 0.4, 0.9],
+        "is_evaluated": [True, True, True, False],
+    })
+    metrics = _load_script("cmp_thresholds")._metrics_over_threshold_by_ri(logs, 0.7)
+    assert metrics["acc"] == 100.0
+    assert metrics["cov"] == pytest.approx(200 / 3)
+
+
+def test_ri_grid_agrees_with_the_overall_metrics(cfg, tmp_path):
+    """With every respondent confident, the RI metrics equal the pooled accuracy."""
+    # The sample DSA data contain one overall score class with two respondents.
+    cfg["mode"] = "dsa"
+    cfg["data"]["dsa"]["input_path"] = str(ROOT / cfg["data"]["dsa"]["input_path"])
+    cfg["data"]["common"]["min_class_ratio"] = 0.12
+    cfg["thresholds"].update(rc_grid=[0.8], ri_grid=[0.0])
+    table = _load_script("cmp_thresholds").compare_thresholds(
+        cfg, output_dir=str(tmp_path / "results")
+    )
+    logs = pd.read_csv(next((tmp_path / "logs").rglob("*.csv")))
+    assert table["num_test_excluded"].iloc[0] > 0
+    evaluated = logs[logs["is_evaluated"]]
+    assert table["acc_ri0p00"].iloc[0] == pytest.approx(100 * evaluated["correct"].mean())
+
+
+def test_regression_checker_knows_every_strategy(tmp_path):
+    checker = _load_script("check_regression")
+    assert set(checker.STRATEGIES) == {s.value for s in SelectionStrategy}
+    assert all(checker.supports_strategy(ROOT, s) for s in checker.STRATEGIES)
+    assert not checker.supports_strategy(ROOT, "unknown_strategy")

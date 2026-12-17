@@ -8,29 +8,22 @@ Licensed under the MIT License.
 
 import argparse
 import os
-import warnings
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import pandas as pd
-import yaml
-from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
 
 from adaptive_self_assessment.components.selector import IG_STRATEGIES
-from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
-from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
-from adaptive_self_assessment.simulation.config import (
-    MODES,
-    load_app_config,
-    override_mode,
+from adaptive_self_assessment.simulation.config import MODES, override_mode
+from adaptive_self_assessment.simulation.experiment import (
+    load_config,
+    load_experiment,
+    run_cross_validation,
     save_run_config,
+    summarize_diagnostics,
+    summarize_metrics,
 )
-from adaptive_self_assessment.simulation.metrics import (
-    summarize_fold_totals,
-    summarize_ig_diagnostics,
-    summarize_log_stats,
-    summarize_prediction_metrics,
-)
+from adaptive_self_assessment.simulation.metrics import summarize_fold_totals
 
 
 def _parse_args() -> argparse.Namespace:
@@ -48,54 +41,6 @@ def _parse_args() -> argparse.Namespace:
         help="Execution mode, overriding the config file",
     )
     return p.parse_args()
-
-
-def _load_config(config_path: str = "configs/config.yaml") -> Dict[str, Any]:
-    """Load a YAML configuration file.
-
-    Parameters
-    ----------
-    config_path : str
-        Path to the YAML configuration file.
-
-    Returns
-    -------
-    Dict[str, Any]
-        Configuration mapping.
-
-    Raises
-    ------
-    ValueError
-        If the YAML root is not a dictionary.
-    """
-    with open(config_path, "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-    if not isinstance(cfg, dict):
-        raise ValueError("Configuration must be a YAML mapping.")
-    return cfg
-
-
-def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
-    """Calculate the mean of a column, excluding missing values.
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        DataFrame containing the column.
-    col : str
-        Column name.
-
-    Returns
-    -------
-    Optional[float]
-        Mean value, or None if no valid values exist.
-    """
-    if col not in df.columns or df.empty:
-        return None
-    s = df[col].dropna()
-    if s.empty:
-        return None
-    return float(s.mean())
 
 
 def run_simulations(
@@ -119,21 +64,9 @@ def run_simulations(
         Combined respondent logs if log saving is enabled, otherwise None.
     """
     # load config
-    cfg = override_mode(_load_config(config_path), mode_override)
-    app = load_app_config(cfg)
-
-    # Execution mode (SSA/DSA)
-    mode: str = str(cfg.get("mode", "ssa")).lower()
-    if mode not in ("ssa", "dsa"):
-        raise ValueError(f"Unsupported mode: {mode} (expected 'ssa' or 'dsa')")
-
-    # Select the assessment data configuration.
-    if mode == "ssa":
-        data_config = app.ssa_data
-        ra_col = data_config.overall_col
-    else:
-        data_config = app.dsa_data
-        ra_col = data_config.current_overall_col
+    cfg = override_mode(load_config(config_path), mode_override)
+    experiment = load_experiment(cfg)
+    app, mode = experiment.app, experiment.mode
 
     # model type
     item_model_type = app.item_model.type
@@ -148,28 +81,8 @@ def run_simulations(
     rc_str = str(RC_THRESHOLD).replace(".", "p")
     ri_str = str(RI_THRESHOLD).replace(".", "p")
 
-    # data settings
-    input_path: str = data_config.input_path
-    skill_name: str = app.common_data.skill_name
-    ignore_items: List[str] = app.common_data.ignore_items
-
-    if not input_path or not os.path.exists(input_path):
-        raise ValueError(f"Input path does not exist: {input_path}")
-
-    # CV settings
-    cv_method: str = app.cv.method
-    K: int = int(app.cv.folds)
-    stratified: bool = bool(app.cv.stratified)
-    random_seed: int = int(app.cv.random_seed)
-
-    if cv_method == "loo":
-        splitter = LeaveOneOut()
-    else:
-        splitter = (
-            StratifiedKFold(n_splits=K, shuffle=True, random_state=random_seed)
-            if stratified
-            else KFold(n_splits=K, shuffle=True, random_state=random_seed)
-        )
+    skill_name = app.common_data.skill_name
+    cv = app.cv
 
     # execution ID for timestamped outputs
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -190,7 +103,7 @@ def run_simulations(
     timestamped = bool(logging_cfg.get("timestamped", True))
 
     print(f"\n=== {mode.upper()} Simulation Started ===")
-    print(f"input: {input_path}")
+    print(f"input: {experiment.input_path}")
     print(f"skill: {skill_name}")
     print(f"model(item): {item_model_type}")
     print(f"model(overall): {overall_model_type}")
@@ -198,104 +111,28 @@ def run_simulations(
     if selector_strategy in IG_STRATEGIES:
         print(f"question_selection.information_gain: {app.selector.information_gain}")
     print(f"thresholds: RC={RC_THRESHOLD}, RI={RI_THRESHOLD}")
-    if cv_method == "loo":
-        print(f"cv: method=loo, seed={random_seed}")
+    if cv.method == "loo":
+        print(f"cv: method=loo, seed={cv.random_seed}")
     else:
-        print(f"cv: method=kfold, folds={K}, stratified={stratified}, seed={random_seed}")
+        print(
+            f"cv: method=kfold, folds={cv.folds}, stratified={cv.stratified}, "
+            f"seed={cv.random_seed}"
+        )
 
-    # load data
-    df = pd.read_csv(input_path)
-
-    # drop ignore_items columns
-    drop_cols = [col for col in ignore_items if col in df.columns]
-    if drop_cols:
-        df = df.drop(columns=drop_cols)
-        print(f"Dropped ignore_items columns: {drop_cols}")
+    if experiment.dropped_cols:
+        print(f"Dropped ignore_items columns: {experiment.dropped_cols}")
 
     print(f"\n==== {mode.upper()}: {skill_name} ====")
-    print(f"csv: {input_path}")
-    print(f"n_rows: {len(df)}, n_cols: {len(df.columns)}")
+    print(f"csv: {experiment.input_path}")
+    print(f"n_rows: {len(experiment.df)}, n_cols: {len(experiment.df.columns)}")
 
-    if ra_col not in df.columns:
-        raise ValueError(f"Label column '{ra_col}' not found in {input_path}.")
+    result = run_cross_validation(experiment, cfg, show_progress=True)
+    df_fold = result.folds
+    df_fold.insert(
+        df_fold.columns.get_loc("csv_path"), "selection_strategy", selector_strategy.value
+    )
 
-    # for stratifiedKFold
-    if cv_method == "loo":
-        y = None
-        n_splits = len(df)
-    else:
-        y = df[ra_col].astype(int).values if stratified else None
-        n_splits = K
-
-    fold_results: List[Dict[str, Any]] = []
-    all_logs: List[pd.DataFrame] = []
-
-    # CV execution
-    for fold, (train_idx, test_idx) in enumerate(splitter.split(df, y), start=0):
-        print(f"---- {'LOO' if cv_method == 'loo' else 'Fold'} {fold+1}/{n_splits} ----")
-        train_df = df.iloc[train_idx].copy()
-        test_df = df.iloc[test_idx].copy()
-
-        if mode == "ssa":
-            sim_result, logs_df = run_ssa_simulation(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
-        else:
-            sim_result, logs_df = run_dsa_simulation(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
-
-        # store fold results
-        sim_result = dict(sim_result)
-        sim_result["fold"] = fold
-        sim_result["mode"] = mode
-        sim_result["selection_strategy"] = selector_strategy.value
-        sim_result["csv_path"] = input_path
-        fold_results.append(sim_result)
-        all_logs.append(logs_df)
-
-    df_fold = pd.DataFrame(fold_results)
-
-    # Combine respondent logs once, independently of whether CSV logs are saved.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", FutureWarning)
-        logs_all = pd.concat(all_logs, ignore_index=True)
-
-    # Pool counts and scores across folds rather than averaging fold-level rates.
-    ig_stats = summarize_ig_diagnostics(logs_all)
-
-    # compute overall metrics
-    if cv_method == "loo":
-        # calculate metrics from all logs combined
-        if mode == "ssa":
-            total_q = len(app.ssa_data.item_cols)
-        else:
-            total_q = len(app.dsa_data.current_item_cols)
-
-        pred_metrics = summarize_prediction_metrics(logs_all)
-        log_stats = summarize_log_stats(logs_all, total_questions=total_q)
-
-        accuracy_over_threshold = pred_metrics.get("accuracy_over_threshold")
-        f1_macro_over_threshold = pred_metrics.get("f1_macro_over_threshold")
-        coverage_over_threshold = pred_metrics.get("coverage_over_threshold")
-        accuracy_all = pred_metrics.get("accuracy_all")
-        f1_macro_all = pred_metrics.get("f1_macro_all")
-
-        avg_answered_questions = log_stats.get("avg_answered_questions")
-        avg_complemented_questions = log_stats.get("avg_complemented_questions")
-        avg_complement_accuracy = log_stats.get("avg_complement_accuracy")
-        avg_reduction_rate = log_stats.get("reduction_rate")
-        avg_response_time = log_stats.get("avg_response_time")
-
-    else:
-        # calculate mean metrics across folds
-        total_q = _calc_mean(df_fold, "total_questions")
-        avg_answered_questions = _calc_mean(df_fold, "avg_answered_questions")
-        avg_complemented_questions = _calc_mean(df_fold, "avg_complemented_questions")
-        avg_complement_accuracy = _calc_mean(df_fold, "avg_complement_accuracy")
-        avg_reduction_rate = _calc_mean(df_fold, "reduction_rate")
-        accuracy_over_threshold = _calc_mean(df_fold, "accuracy_over_threshold")
-        f1_macro_over_threshold = _calc_mean(df_fold, "f1_macro_over_threshold")
-        coverage_over_threshold = _calc_mean(df_fold, "coverage_over_threshold")
-        accuracy_all = _calc_mean(df_fold, "accuracy_all")
-        f1_macro_all = _calc_mean(df_fold, "f1_macro_all")
-        avg_response_time = _calc_mean(df_fold, "avg_response_time")
+    ig_stats = summarize_diagnostics(result, selector_strategy)
 
     # summarize results
     row = {
@@ -306,19 +143,9 @@ def run_simulations(
         "selection_strategy": selector_strategy.value,
         "RC_THRESHOLD": RC_THRESHOLD,
         "RI_THRESHOLD": RI_THRESHOLD,
-        "cv_method": cv_method,
-        "num_folds": n_splits,
-        "total_questions": total_q,
-        "avg_answered_questions": avg_answered_questions,
-        "avg_complemented_questions": avg_complemented_questions,
-        "avg_complement_accuracy": avg_complement_accuracy,
-        "avg_reduction_rate": avg_reduction_rate,
-        "accuracy_over_threshold": accuracy_over_threshold,
-        "f1_macro_over_threshold": f1_macro_over_threshold,
-        "coverage_over_threshold": coverage_over_threshold,
-        "accuracy_all": accuracy_all,
-        "f1_macro_all": f1_macro_all,
-        "avg_response_time": avg_response_time,
+        "cv_method": cv.method,
+        "num_folds": len(experiment.splits),
+        **summarize_metrics(experiment, result),
         **ig_stats,
         **summarize_fold_totals(df_fold),
     }
@@ -352,7 +179,7 @@ def run_simulations(
         print(f"\nSaved results to: {out_path}")
 
     # save fold results CSV
-    if save_fold_results and fold_results:
+    if save_fold_results:
         os.makedirs(subdir, exist_ok=True)
 
         fold_out_name = f"{mode}_fold_results_rc{rc_str}_ri{ri_str}{suffix}.csv"
@@ -362,8 +189,8 @@ def run_simulations(
 
     # save user logs
     logs_all_df: Optional[pd.DataFrame] = None
-    if save_logs and all_logs:
-        logs_all_df = logs_all
+    if save_logs:
+        logs_all_df = result.logs
 
         log_subdir = os.path.join(base_log_dir, mode)
         if timestamped:

@@ -4,6 +4,7 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -11,6 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import sklearn
 import yaml
 
 from adaptive_self_assessment.simulation.config import override_mode
@@ -61,6 +63,12 @@ def test_mode_option_is_applied_and_recorded(script, cfg, tmp_path):
     saved = list((tmp_path / "results").rglob("*.yaml"))
     assert len(saved) == 1
     assert yaml.safe_load(saved[0].read_text(encoding="utf-8")) == {**cfg, "mode": "ssa"}
+
+    environment, = (tmp_path / "results").rglob("*.json")
+    assert environment.name == f"{saved[0].stem}_environment.json"
+    environment = json.loads(environment.read_text(encoding="utf-8"))
+    assert environment["packages"]["scikit-learn"] == sklearn.__version__
+    assert "git_commit" in environment
 
     # The saved config sits next to the tables it produced.
     tables = list(saved[0].parent.glob("*.csv"))

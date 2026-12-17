@@ -8,37 +8,28 @@ import argparse
 import glob
 import os
 import time
-import warnings
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pandas as pd
-import yaml
-from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
 from threadpoolctl import threadpool_limits
 
-from adaptive_self_assessment.components.selector import IG_STRATEGIES, SelectionStrategy
-from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
-from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
-from adaptive_self_assessment.simulation.non_adaptive_dsa import (
-    run_non_adaptive_dsa_simulation,
-)
-from adaptive_self_assessment.simulation.non_adaptive_ssa import (
-    run_non_adaptive_ssa_simulation,
-)
+from adaptive_self_assessment.components.selector import SelectionStrategy
 from adaptive_self_assessment.simulation.config import (
     MODES,
     load_app_config,
     override_mode,
+)
+from adaptive_self_assessment.simulation.experiment import (
+    load_config,
+    load_experiment,
+    run_cross_validation,
     save_run_config,
+    summarize_diagnostics,
+    summarize_metrics,
 )
-from adaptive_self_assessment.simulation.metrics import (
-    summarize_fold_totals,
-    summarize_ig_diagnostics,
-    summarize_log_stats,
-    summarize_prediction_metrics,
-)
+from adaptive_self_assessment.simulation.metrics import summarize_fold_totals
 
 ALL_STRATEGIES: List[str] = [s.value for s in SelectionStrategy]
 
@@ -58,54 +49,6 @@ REFERENCE_STRATEGY = SelectionStrategy.RANDOM.value
 # Full-item assessment, evaluated alongside the strategies on the same splits.
 BASELINE = "all_items"
 LOSS_METRICS: List[str] = ["accuracy_all", "f1_macro_all"]
-
-
-def load_config(path: str) -> Dict[str, Any]:
-    """Load a YAML configuration mapping.
-
-    Parameters
-    ----------
-    path : str
-        Path to the configuration file.
-
-    Returns
-    -------
-    Dict[str, Any]
-        Loaded configuration.
-
-    Raises
-    ------
-    ValueError
-        If the YAML root is not a mapping.
-    """
-    with open(path, "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-    if not isinstance(cfg, dict):
-        raise ValueError("Configuration must be a YAML mapping.")
-    return cfg
-
-
-def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
-    """Compute the mean of non-missing values in a column.
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        Source data.
-    col : str
-        Column name.
-
-    Returns
-    -------
-    Optional[float]
-        Mean, or None if no values are available.
-    """
-    if col not in df.columns or df.empty:
-        return None
-    s = df[col].dropna()
-    if s.empty:
-        return None
-    return float(s.mean())
 
 
 def evaluate_strategy(
@@ -138,169 +81,25 @@ def evaluate_strategy(
     row : Dict[str, Any]
         Experimental conditions and metrics
     """
-    # ---- mode ----
-    mode = str(cfg.get("mode", "ssa")).lower()
-    if mode not in ("ssa", "dsa"):
-        raise ValueError(f"Unsupported mode: {mode}")
-
-    # ---- data ----
-    data_cfg = cfg.get("data", {})
-    common_cfg = data_cfg.get("common", {})
-    ws_cfg = data_cfg.get(mode, {})
-
-    input_path: str = ws_cfg.get("input_path", "")
-    if not input_path or not os.path.exists(input_path):
-        raise ValueError(f"Input CSV path '{input_path}' does not exist.")
-
-    ignore_items: List[str] = common_cfg.get("ignore_items", [])
-    skill_name: str = common_cfg.get("skill_name", "unknown_skill")
-
-    if mode == "ssa":
-        ra_col: str = ws_cfg.get("overall_col", "")
-    else:
-        ra_col: str = ws_cfg.get("current_overall_col", "")
-    if not ra_col:
-        raise ValueError("overall label column must be specified in config.")
-
-    # ---- thresholds / model (kept fixed across strategies) ----
-    thresholds_cfg = cfg.get("thresholds", {})
-    RC_THRESHOLD: float = float(thresholds_cfg.get("RC", 0.80))
-    RI_THRESHOLD: float = float(thresholds_cfg.get("RI", 0.70))
-
-    model_cfg = cfg.get("model", {})
-    item_type: str = str(model_cfg.get("item_model", {}).get("type", "logistic_regression"))
-    overall_type: str = str(model_cfg.get("overall_model", {}).get("type", "logistic_regression"))
-
-    # ---- CV ----
-    cv_cfg = cfg.get("cv", {}) or {}
-    cv_method = str(cv_cfg.get("method", "kfold")).strip().lower()
-    if cv_method not in ("kfold", "loo"):
-        raise ValueError(f"Unsupported CV method: {cv_method}")
-    K = int(cv_cfg.get("folds", 5))
-    stratified = cv_cfg.get("stratified", True)
-    if not isinstance(stratified, bool):
-        raise ValueError("cv.stratified must be a boolean.")
-    random_seed = int(cv_cfg.get("random_seed", 42))
-
-    if cv_method == "loo":
-        splitter = LeaveOneOut()
-    else:
-        splitter = (
-            StratifiedKFold(n_splits=K, shuffle=True, random_state=random_seed)
-            if stratified
-            else KFold(n_splits=K, shuffle=True, random_state=random_seed)
-        )
-
-    # ---- logging ----
-    logging_cfg = cfg.get("logging", {})
-    save_logs = bool(logging_cfg.get("save_logs", True))
-    base_log_dir = logging_cfg.get("log_dir", "outputs/logs")
-
-    # ---- load data ----
-    df = pd.read_csv(input_path)
-    drop_cols = [c for c in ignore_items if c in df.columns]
-    if drop_cols:
-        df = df.drop(columns=drop_cols)
-
-    if ra_col not in df.columns:
-        raise ValueError(f"Label column '{ra_col}' not found in {input_path}")
-
-    y = df[ra_col].values if cv_method == "kfold" and stratified else None
-
-    # fixed splits for every strategy: this is what keeps the comparison fair
-    splits = list(splitter.split(df, y))
+    experiment = load_experiment(cfg)
+    app, mode = experiment.app, experiment.mode
+    skill_name = app.common_data.skill_name
 
     is_baseline = strategy == BASELINE
-    if is_baseline:
-        sim_fn = (
-            run_non_adaptive_ssa_simulation
-            if mode == "ssa"
-            else run_non_adaptive_dsa_simulation
-        )
-    else:
-        sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
-
-    cfg_g = dict(cfg)
     if not is_baseline:
-        cfg_g["question_selection"] = dict(cfg.get("question_selection", {}) or {})
-        cfg_g["question_selection"]["strategy"] = strategy
-
-    # prevent per-fold log saving inside sim
-    cfg_g["logging"] = dict(cfg.get("logging", {}) or {})
-    cfg_g["logging"]["save_logs"] = False
+        selection = {**(cfg.get("question_selection") or {}), "strategy": strategy}
+        cfg = {**cfg, "question_selection": selection}
 
     print(f"\n=== {mode.upper()} [{skill_name}] strategy={strategy} ===")
 
-    fold_results: List[Dict[str, Any]] = []
-    all_logs: List[pd.DataFrame] = []
-
     start = time.time()
-    for fold, (train_idx, test_idx) in enumerate(splits, start=0):
-        train_df = df.iloc[train_idx].copy()
-        test_df = df.iloc[test_idx].copy()
-
-        sim_result, logs_df = sim_fn(train_df=train_df, test_df=test_df, cfg=cfg_g, fold=fold)
-
-        sim_result = dict(sim_result)
-        sim_result["fold"] = fold
-        sim_result["mode"] = mode
-        sim_result["csv_path"] = input_path
-        fold_results.append(sim_result)
-
-        logs_df = logs_df.copy()
-        logs_df["fold"] = fold
-        logs_df["mode"] = mode
-        logs_df["skill_name"] = skill_name
-        logs_df["strategy"] = strategy
-        all_logs.append(logs_df)
+    result = run_cross_validation(experiment, cfg, adaptive=not is_baseline)
     elapsed_sec = time.time() - start
 
-    df_fold = pd.DataFrame(fold_results)
-
-    # Pool diagnostics across respondents even when log saving is disabled.
-    is_ig = not is_baseline and SelectionStrategy(strategy) in IG_STRATEGIES
-    logs_all_df = None
-    if cv_method == "loo" or is_ig or (save_user_logs and save_logs):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            logs_all_df = pd.concat(all_logs, ignore_index=True)
-
-    ig_stats = summarize_ig_diagnostics(logs_all_df) if is_ig else {}
-    if is_ig and not ig_stats:
-        raise ValueError(f"Missing IG diagnostics for strategy '{strategy}'.")
-
-    # Preserve fold means for K-Fold; pool predictions for LOO.
-    if cv_method == "loo":
-        total_q = len(ws_cfg["item_cols" if mode == "ssa" else "current_item_cols"])
-        pred_metrics = summarize_prediction_metrics(logs_all_df)
-        log_stats = summarize_log_stats(logs_all_df, total_questions=total_q)
-        metrics = {
-            "total_questions": total_q,
-            "avg_answered_questions": log_stats["avg_answered_questions"],
-            "avg_complemented_questions": log_stats["avg_complemented_questions"],
-            "avg_complement_accuracy": log_stats["avg_complement_accuracy"],
-            "avg_reduction_rate": log_stats["reduction_rate"],
-            "accuracy_over_threshold": pred_metrics["accuracy_over_threshold"],
-            "f1_macro_over_threshold": pred_metrics["f1_macro_over_threshold"],
-            "coverage_over_threshold": pred_metrics["coverage_over_threshold"],
-            "accuracy_all": pred_metrics["accuracy_all"],
-            "f1_macro_all": pred_metrics["f1_macro_all"],
-            "avg_response_time": log_stats["avg_response_time"],
-        }
-    else:
-        metrics = {
-            "total_questions": _calc_mean(df_fold, "total_questions"),
-            "avg_answered_questions": _calc_mean(df_fold, "avg_answered_questions"),
-            "avg_complemented_questions": _calc_mean(df_fold, "avg_complemented_questions"),
-            "avg_complement_accuracy": _calc_mean(df_fold, "avg_complement_accuracy"),
-            "avg_reduction_rate": _calc_mean(df_fold, "reduction_rate"),
-            "accuracy_over_threshold": _calc_mean(df_fold, "accuracy_over_threshold"),
-            "f1_macro_over_threshold": _calc_mean(df_fold, "f1_macro_over_threshold"),
-            "coverage_over_threshold": _calc_mean(df_fold, "coverage_over_threshold"),
-            "accuracy_all": _calc_mean(df_fold, "accuracy_all"),
-            "f1_macro_all": _calc_mean(df_fold, "f1_macro_all"),
-            "avg_response_time": _calc_mean(df_fold, "avg_response_time"),
-        }
+    ig_stats = (
+        {} if is_baseline
+        else summarize_diagnostics(result, SelectionStrategy(strategy))
+    )
 
     # Secondary metric "computation time" at the strategy level (wall time for the full
     # CV run). avg_response_time is per respondent and includes model fitting;
@@ -308,29 +107,32 @@ def evaluate_strategy(
     row: Dict[str, Any] = {
         "mode": mode,
         "skill_name": skill_name,
-        "csv_path": input_path,
-        "cv_seed": random_seed,
+        "csv_path": experiment.input_path,
+        "cv_seed": app.cv.random_seed,
         "strategy": strategy,
-        "item_model": None if is_baseline else item_type,
-        "overall_model": overall_type,
-        "RC_THRESHOLD": None if is_baseline else RC_THRESHOLD,
-        "RI_THRESHOLD": RI_THRESHOLD,
-        "cv_method": cv_method,
-        "num_folds": len(splits),
-        **metrics,
+        "item_model": None if is_baseline else app.item_model.type,
+        "overall_model": app.overall_model.type,
+        "RC_THRESHOLD": None if is_baseline else app.thresholds.rc,
+        "RI_THRESHOLD": app.thresholds.ri,
+        "cv_method": app.cv.method,
+        "num_folds": len(experiment.splits),
+        **summarize_metrics(experiment, result),
         "elapsed_sec": float(elapsed_sec),
         **ig_stats,
-        **summarize_fold_totals(df_fold),
+        **summarize_fold_totals(result.folds),
     }
 
-    if save_user_logs and save_logs and logs_all_df is not None:
-
+    logging_cfg = cfg.get("logging") or {}
+    if save_user_logs and bool(logging_cfg.get("save_logs", True)):
         log_subdir = os.path.join(
-            base_log_dir, mode, "user_logs_strategies", log_run_dir
+            logging_cfg.get("log_dir", "outputs/logs"), mode, "user_logs_strategies", log_run_dir
         )
         os.makedirs(log_subdir, exist_ok=True)
 
         log_name = f"{mode}_{skill_name}_user_logs_{strategy}.csv"
+        logs_all_df = result.logs.assign(
+            mode=mode, skill_name=skill_name, strategy=strategy
+        )
         logs_all_df.to_csv(os.path.join(log_subdir, log_name), index=False)
         print(f"Saved user logs: {os.path.join(log_subdir, log_name)}")
 

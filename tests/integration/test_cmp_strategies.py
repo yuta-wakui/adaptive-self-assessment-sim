@@ -87,6 +87,7 @@ def test_default_run_keeps_the_single_seed_layout(tmp_path):
         "all_skills_strategy_comparison.csv",
         "ssa_a_strategy_comparison.csv",
         "ssa_a_strategy_comparison_config.yaml",
+        "ssa_a_strategy_comparison_config_environment.json",
     ]
     assert set(_table(out)["cv_seed"]) == {42}
 

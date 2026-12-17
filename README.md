@@ -118,7 +118,7 @@ accuracy_all: 0.6800
 f1_macro_all: 0.4933
 ```
 
-Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled. The configuration actually used is saved as YAML next to the results and can be passed back to `--config`.
+Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled. The configuration actually used is saved as YAML next to the results and can be passed back to `--config`. The Git commit and library versions are saved alongside it as `*_environment.json`.
 
 Use `--mode ssa` or `--mode dsa` to override the mode in the configuration file. All simulation and comparison scripts accept this option:
 
@@ -227,7 +227,17 @@ python scripts/cmp_strategies.py --include_baseline --seeds 42 43 44 45 46 --job
 
 Each seed changes the fold splits, question selection and model seeds; all strategies share the same splits within a seed. Per-seed results are saved in `seed<seed>/`, and `seed_summary_*.csv` contain the mean and standard deviation by skill and overall, as well as paired differences from the random strategy. `--include_baseline` adds full-item assessment (`all_items`) on the same splits, and `seed_summary_loss_*.csv` report the performance loss (baseline minus strategy). The standard deviation describes variation from re-splitting the same data, not from sampling new respondents. Computation times are only comparable with `--jobs 1`.
 
-**Note:** The comparison script currently supports k-fold cross-validation (including stratified k-fold), not Leave-One-Out (LOO). For LOO experiments, use `scripts/run_adaptive_sim.py` with `cv.method: loo` and run each selection strategy separately while keeping the remaining experimental settings fixed.
+All scripts support k-fold and Leave-One-Out (LOO) cross-validation through `cv.method`. K-fold results are means of the fold-level metrics, whereas LOO metrics are computed over all respondents.
+
+### Compare thresholds
+
+`scripts/cmp_thresholds.py` evaluates the thresholds in `thresholds.rc_grid` and `thresholds.ri_grid`:
+
+```bash
+python scripts/cmp_thresholds.py --config configs/config.yaml
+```
+
+The columns `acc_ri*`, `f1_ri*`, and `cov_ri*` are **percentages computed over all respondents pooled across folds**. They are not directly comparable with `accuracy_over_threshold`, `f1_macro_over_threshold`, and `coverage_over_threshold` in the other scripts, which are **fractions averaged over folds** for k-fold.
 
 ## Code structure and extension points
 
@@ -242,6 +252,7 @@ Each seed changes the fold splits, question selection and model seeds; all strat
 | `simulation/preprocessing.py` | Fold-level handling of rare score classes |
 | `simulation/config.py` | Configuration loading and validation |
 | `simulation/metrics.py` | Metric calculation and aggregation |
+| `simulation/experiment.py` | Data loading, cross-validation and run records shared by the scripts |
 | `components/selector.py` | Question selection strategies and fold-level statistics |
 | `components/information_gain.py` | Entropy, IG scores and diagnostics |
 | `components/probability_estimator.py` | Masked conditional probability models for IG |
@@ -298,7 +309,7 @@ BASE_REF=main
 python scripts/check_regression.py --base "$BASE_REF" --head HEAD --output outputs/regression
 ```
 
-By default, the script compares summary, fold-level, and respondent-level CSV outputs across SSA and DSA for all existing strategies, excluding response-time columns. Both revisions use temporary Git worktrees and the same Python interpreter, input data, and experimental settings.
+By default, the script compares summary, fold-level, and respondent-level CSV outputs across SSA and DSA for all strategies, excluding computation-time columns. Strategies that the base revision does not implement are reported as `SKIP`. Both revisions use temporary Git worktrees and the same Python interpreter, input data, and experimental settings.
 
 Use `--help` to view available options and specify a new output directory for each run.
 
