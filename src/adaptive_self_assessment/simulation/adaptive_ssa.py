@@ -143,7 +143,7 @@ def run_ssa_simulation(
                 cfg=cfg,
                 fold=fold,
                 store=store,
-                random_state=42,
+                random_state=cv_seed,
             )
 
             # Complement remaining items that meet the confidence threshold.
@@ -166,7 +166,7 @@ def run_ssa_simulation(
             cfg=cfg,
             fold=fold,
             store=store,
-            random_state=42,
+            random_state=cv_seed,
         )
 
         time_log = time.time() - start_time
