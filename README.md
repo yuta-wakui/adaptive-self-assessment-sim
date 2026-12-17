@@ -116,7 +116,13 @@ accuracy_all: 0.6800
 f1_macro_all: 0.4933
 ```
 
-Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled.
+Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled. The configuration actually used is saved as YAML next to the results and can be passed back to `--config`.
+
+Use `--mode ssa` or `--mode dsa` to override the mode in the configuration file. All simulation and comparison scripts accept this option:
+
+```bash
+python scripts/run_adaptive_sim.py --config configs/config.yaml --mode ssa
+```
 
 ### 3. Run the non-adaptive baseline
 

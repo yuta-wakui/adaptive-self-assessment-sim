@@ -20,7 +20,10 @@ from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
 from adaptive_self_assessment.components.selector import IG_STRATEGIES
 from adaptive_self_assessment.simulation.common import (
+    MODES,
     load_app_config,
+    override_mode,
+    save_run_config,
     summarize_ig_diagnostics,
     summarize_log_stats,
     summarize_prediction_metrics,
@@ -30,6 +33,10 @@ from adaptive_self_assessment.simulation.common import (
 def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
     p.add_argument("--config", required=True, help="Path to config.yaml")
+    p.add_argument(
+        "--mode", choices=MODES, default=None,
+        help="Execution mode, overriding the config file",
+    )
     p.add_argument("--outdir", default="outputs/results/cmp_thresholds")
     p.add_argument("--no_user_logs", action="store_true")
     return p.parse_args()
@@ -227,6 +234,7 @@ def compare_thresholds(
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
     out_base = os.path.join(output_dir, mode, run_id)
     os.makedirs(out_base, exist_ok=True)
+    save_run_config(cfg, out_base, f"{mode}_threshold_comparison_config.yaml")
 
     comparison_rows: List[Dict[str, Any]] = []
 
@@ -345,7 +353,7 @@ def compare_thresholds(
 
 if __name__ == "__main__":
     args = _parse_args()
-    cfg = _load_config(args.config)
+    cfg = override_mode(_load_config(args.config), args.mode)
     compare_thresholds(
         cfg=cfg,
         output_dir=args.outdir,

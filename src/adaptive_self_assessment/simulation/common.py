@@ -7,6 +7,7 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
+import os
 from collections import Counter
 from dataclasses import dataclass, field
 from numbers import Integral, Real
@@ -14,6 +15,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
+import yaml
 from sklearn.metrics import accuracy_score, f1_score
 
 from adaptive_self_assessment.components.predictor import SUPPORTED_MODEL_TYPES
@@ -430,6 +432,62 @@ def load_app_config(cfg: Dict[str, Any]) -> AppConfig:
         dsa.current_overall_col, *dsa.current_item_cols,
     ])
     return app
+
+# ----------------------------
+# Run configuration helpers
+# ----------------------------
+
+MODES = ("ssa", "dsa")
+
+def override_mode(cfg: Dict[str, Any], mode: Optional[str]) -> Dict[str, Any]:
+    """Return the configuration with the execution mode replaced.
+
+    Parameters
+    ----------
+    cfg : Dict[str, Any]
+        Application configuration. It is not modified.
+    mode : Optional[str]
+        "ssa" or "dsa", or None to keep the configured mode.
+
+    Returns
+    -------
+    Dict[str, Any]
+        Configuration used for the run.
+
+    Raises
+    ------
+    ValueError
+        If the mode is not supported.
+    """
+    if mode is None:
+        return cfg
+    if mode not in MODES:
+        raise ValueError(f"Unsupported mode: {mode} (expected one of {MODES})")
+    return {**cfg, "mode": mode}
+
+def save_run_config(cfg: Dict[str, Any], directory: str, filename: str) -> str:
+    """Save the configuration actually used for a run as YAML.
+
+    Parameters
+    ----------
+    cfg : Dict[str, Any]
+        Configuration after applying command-line overrides.
+    directory : str
+        Output directory, created if necessary.
+    filename : str
+        Output file name.
+
+    Returns
+    -------
+    str
+        Path to the saved file, which can be passed back to the scripts.
+    """
+    os.makedirs(directory, exist_ok=True)
+    path = os.path.join(directory, filename)
+    with open(path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
+    print(f"Saved run config to: {path}")
+    return path
 
 # ----------------------------
 # Validation helpers

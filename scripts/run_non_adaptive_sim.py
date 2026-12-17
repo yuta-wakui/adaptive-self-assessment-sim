@@ -21,7 +21,10 @@ from adaptive_self_assessment.simulation.non_adaptive_ssa import (
     run_non_adaptive_ssa_simulation,
 )
 from adaptive_self_assessment.simulation.common import (
+    MODES,
     load_app_config,
+    override_mode,
+    save_run_config,
     summarize_log_stats,
     summarize_prediction_metrics,
 )
@@ -37,6 +40,10 @@ def _parse_args() -> argparse.Namespace:
     """
     p = argparse.ArgumentParser()
     p.add_argument("--config", type=str, required=True, help="Path to the config file")
+    p.add_argument(
+        "--mode", choices=MODES, default=None,
+        help="Execution mode, overriding the config file",
+    )
     return p.parse_args()
 
 
@@ -88,13 +95,18 @@ def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
     return float(s.mean())
 
 
-def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
+def run_non_adaptive_simulations(
+    config_path: str,
+    mode_override: Optional[str] = None,
+) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
     """Run cross-validated non-adaptive self-assessment simulations.
 
     Parameters
     ----------
     config_path : str
         Path to the YAML configuration file.
+    mode_override : Optional[str]
+        Execution mode ("ssa" or "dsa") replacing the configured mode.
 
     Returns
     -------
@@ -105,7 +117,7 @@ def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Option
     """
 
     # load config
-    cfg = _load_config(config_path)
+    cfg = override_mode(_load_config(config_path), mode_override)
     app = load_app_config(cfg)
 
     # Execution mode (SSA/DSA)
@@ -345,10 +357,18 @@ def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Option
         logs_all_df.to_csv(log_out_path, index=False)
         print(f"Saved user logs to: {log_out_path}")
 
+    # Save the effective config next to the results, or next to the logs if only
+    # logs are saved.
+    config_name = f"non_adaptive_{mode}_config_ri{ri_str}{suffix}.yaml"
+    if save_csv or save_fold_results:
+        save_run_config(cfg, subdir, config_name)
+    elif logs_all_df is not None:
+        save_run_config(cfg, log_subdir, config_name)
+
     print(f"\n=== {mode.upper()} Non-Adaptive Simulation Completed ===")
     return results_df, logs_all_df
 
 
 if __name__ == "__main__":
     args = _parse_args()
-    run_non_adaptive_simulations(config_path=args.config)
+    run_non_adaptive_simulations(config_path=args.config, mode_override=args.mode)

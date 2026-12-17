@@ -20,6 +20,9 @@ from adaptive_self_assessment.components.selector import IG_STRATEGIES, Selectio
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
 from adaptive_self_assessment.simulation.common import (
+    MODES,
+    override_mode,
+    save_run_config,
     summarize_ig_diagnostics,
     summarize_log_stats,
     summarize_prediction_metrics,
@@ -190,6 +193,10 @@ def compare_strategies(
     run_id = run_id or datetime.now().strftime("%Y%m%d_%H%M%S")
     out_base = os.path.join(output_dir, run_id)
     os.makedirs(out_base, exist_ok=True)
+    # The compared strategies are recorded in the comparison table.
+    save_run_config(
+        cfg, out_base, f"{mode}_{skill_name}_strategy_comparison_config.yaml"
+    )
 
     comparison_rows: List[Dict[str, Any]] = []
 
@@ -320,6 +327,7 @@ def compare_strategies_across_skills(
     strategies: Optional[List[str]] = None,
     output_dir: str = "outputs/results/cmp_strategies",
     save_user_logs: bool = True,
+    mode: Optional[str] = None,
 ) -> pd.DataFrame:
     """
     Run compare_strategies for each of several skill configuration files and combine the
@@ -337,6 +345,8 @@ def compare_strategies_across_skills(
         Base output directory for the comparison CSV
     save_user_logs : bool
         Whether to save a user-log CSV per skill-strategy pair
+    mode : Optional[str]
+        Execution mode applied to every skill, replacing the configured modes
 
     Returns
     -------
@@ -348,7 +358,7 @@ def compare_strategies_across_skills(
 
     for path in config_paths:
         print(f"\n########## {path} ##########")
-        cfg = load_config(path)
+        cfg = override_mode(load_config(path), mode)
         df = compare_strategies(
             cfg=cfg,
             strategies=strategies,
@@ -385,6 +395,10 @@ if __name__ == "__main__":
         default=None,
         help="Strategies to compare (default: all implemented strategies)",
     )
+    p.add_argument(
+        "--mode", choices=MODES, default=None,
+        help="Execution mode, overriding the config file",
+    )
     p.add_argument("--outdir", default="outputs/results/cmp_strategies")
     p.add_argument("--no_user_logs", action="store_true")
     args = p.parse_args()
@@ -398,4 +412,5 @@ if __name__ == "__main__":
         strategies=args.strategies,
         output_dir=args.outdir,
         save_user_logs=(not args.no_user_logs),
+        mode=args.mode,
     )
