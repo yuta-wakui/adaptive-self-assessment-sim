@@ -7,14 +7,16 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field
-from numbers import Integral
+from numbers import Integral, Real
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score
 
+from adaptive_self_assessment.components.predictor import SUPPORTED_MODEL_TYPES
 from adaptive_self_assessment.components.selector import SelectionStrategy
 
 PRED_REQUIRED_COLS = [
@@ -108,6 +110,112 @@ class AppConfig:
 # Config validation
 # ----------------------------
 
+# Allowed keys per configuration section ("" is the root). Free-form mappings
+# (model params and grids, IG settings) are validated where they are consumed.
+CONFIG_KEYS: Dict[str, Tuple[str, ...]] = {
+    "": (
+        "mode", "data", "model", "thresholds", "cv",
+        "question_selection", "logging", "results",
+    ),
+    "data": ("common", "ssa", "dsa"),
+    "data.common": ("skill_name", "id_col", "ignore_items"),
+    "data.ssa": ("input_path", "overall_col", "item_cols"),
+    "data.dsa": (
+        "input_path", "past_overall_col", "past_item_cols",
+        "current_overall_col", "current_item_cols",
+    ),
+    "model": ("item_model", "overall_model"),
+    "model.item_model": ("type", "params", "param_grid"),
+    "model.overall_model": ("type", "params", "param_grid"),
+    "model.item_model.param_grid": SUPPORTED_MODEL_TYPES,
+    "model.overall_model.param_grid": SUPPORTED_MODEL_TYPES,
+    "thresholds": ("RC", "RI", "rc_grid", "ri_grid"),
+    "cv": ("method", "folds", "stratified", "random_seed"),
+    "question_selection": ("strategy", "information_gain"),
+    "logging": ("save_logs", "log_dir", "timestamped"),
+    "results": (
+        "save_csv", "output_dir", "timestamped",
+        "filename_suffix", "save_fold_results",
+    ),
+}
+
+def validate_config_keys(cfg: Dict[str, Any]) -> None:
+    """Reject unknown keys and non-mapping sections.
+
+    Misspelled keys would otherwise be ignored and replaced by defaults,
+    silently changing the experimental conditions. Omitted or empty
+    sections remain valid.
+
+    Parameters
+    ----------
+    cfg : Dict[str, Any]
+        Application configuration loaded from YAML.
+
+    Raises
+    ------
+    ValueError
+        If a section is not a mapping or contains unknown keys.
+    """
+    for section, allowed in CONFIG_KEYS.items():
+        node: Any = cfg
+        for key in section.split(".") if section else ():
+            node = node.get(key)
+            if node is None:
+                break
+        if node is None:
+            continue
+        name = section or "configuration"
+        if not isinstance(node, dict):
+            raise ValueError(f"{name} must be a mapping.")
+        unknown = sorted(set(node) - set(allowed), key=str)
+        if unknown:
+            raise ValueError(
+                f"Unknown keys in {name}: {unknown}. Allowed keys: {list(allowed)}."
+            )
+
+def _require_integer(value: Any, name: str) -> int:
+    """Return an integer setting, rejecting booleans and fractional values."""
+    if not isinstance(value, Integral) or isinstance(value, bool):
+        raise ValueError(f"{name} must be an integer: {value!r}")
+    return int(value)
+
+def _require_number(value: Any, name: str) -> float:
+    """Return a numeric setting, rejecting booleans and strings."""
+    if not isinstance(value, Real) or isinstance(value, bool):
+        raise ValueError(f"{name} must be a number: {value!r}")
+    return float(value)
+
+def _load_column_list(section: Dict[str, Any], key: str, name: str) -> List[str]:
+    """Return a list of column names, rejecting scalar values."""
+    values = section.get(key) or []
+    if not isinstance(values, list):
+        raise ValueError(f"{name}.{key} must be a list.")
+    return [str(x) for x in values]
+
+def validate_distinct_columns(section: str, columns: Sequence[str]) -> None:
+    """Require each column to have a single role within an assessment mode.
+
+    This rejects duplicated items and prevents the ground-truth overall score
+    from being used as an item feature.
+
+    Parameters
+    ----------
+    section : str
+        Configuration section name used in the error message.
+    columns : Sequence[str]
+        Identifier, overall score and item columns.
+
+    Raises
+    ------
+    ValueError
+        If any column appears more than once.
+    """
+    duplicates = sorted(c for c, n in Counter(columns).items() if n > 1)
+    if duplicates:
+        raise ValueError(
+            f"{section} columns must be distinct (id, overall and items): {duplicates}"
+        )
+
 def validate_thresholds(t: Thresholds) -> None:
     if not (0.0 <= t.rc <= 1.0 and 0.0 <= t.ri <= 1.0):
         raise ValueError(f"thresholds must be in [0, 1]: rc={t.rc}, ri={t.ri}")
@@ -117,6 +225,8 @@ def validate_cv_config(cv: CVConfig) -> None:
         raise ValueError(f"cv.method must be 'kfold' or 'loo': {cv.method}")
     if cv.method == "kfold" and cv.folds <= 1:
         raise ValueError(f"cv.folds must be >= 2: {cv.folds}")
+    if cv.random_seed < 0:
+        raise ValueError(f"cv.random_seed must be nonnegative: {cv.random_seed}")
 
 def validate_ssa_config(ssa: SSADataConfig) -> None:
     if not ssa.overall_col:
@@ -141,8 +251,8 @@ def validate_dsa_config(dsa: DSADataConfig) -> None:
 def load_thresholds(cfg: Dict[str, Any]) -> Thresholds:
     t = cfg.get("thresholds", {}) or {}
     out = Thresholds(
-        rc=float(t.get("RC", 0.80)),
-        ri=float(t.get("RI", 0.70)),
+        rc=_require_number(t.get("RC", 0.80), "thresholds.RC"),
+        ri=_require_number(t.get("RI", 0.70), "thresholds.RI"),
     )
     validate_thresholds(out)
     return out
@@ -155,9 +265,9 @@ def load_cv_config(cfg: Dict[str, Any]) -> CVConfig:
         raise ValueError("cv.stratified must be a boolean.")
     out = CVConfig(
         method=method,
-        folds=int(cv.get("folds", 5)),
+        folds=_require_integer(cv.get("folds", 5), "cv.folds"),
         stratified=strat,
-        random_seed=int(cv.get("random_seed", 42)),
+        random_seed=_require_integer(cv.get("random_seed", 42), "cv.random_seed"),
     )
     validate_cv_config(out)
     return out
@@ -173,6 +283,10 @@ def load_model_config(cfg: Dict[str, Any], kind: str) -> ModelConfig:
     model = cfg.get("model", {}) or {}
     sub = model.get(kind, {}) or {}
     model_type = str(sub.get("type", "logistic_regression"))
+    if model_type not in SUPPORTED_MODEL_TYPES:
+        raise ValueError(
+            f"model.{kind}.type must be one of {list(SUPPORTED_MODEL_TYPES)}: {model_type}"
+        )
     params = sub.get("params", {}) or {}
     if not isinstance(params, dict):
         raise ValueError(f"model.{kind}.params must be a dict.")
@@ -194,7 +308,7 @@ def load_ssa_data_config(cfg: Dict[str, Any]) -> SSADataConfig:
     out = SSADataConfig(
         input_path=str(ssa.get("input_path", "")),
         overall_col=str(ssa.get("overall_col", "")),
-        item_cols=[str(x) for x in ssa.get("item_cols", []) or []],
+        item_cols=_load_column_list(ssa, "item_cols", "data.ssa"),
     )
     validate_ssa_config(out)
     return out
@@ -204,9 +318,9 @@ def load_dsa_data_config(cfg: Dict[str, Any]) -> DSADataConfig:
     out = DSADataConfig(
         input_path=str(dsa.get("input_path", "")),
         past_overall_col=str(dsa.get("past_overall_col", "")),
-        past_item_cols=[str(x) for x in dsa.get("past_item_cols", []) or []],
+        past_item_cols=_load_column_list(dsa, "past_item_cols", "data.dsa"),
         current_overall_col=str(dsa.get("current_overall_col", "")),
-        current_item_cols=[str(x) for x in dsa.get("current_item_cols", []) or []],
+        current_item_cols=_load_column_list(dsa, "current_item_cols", "data.dsa"),
     )
     validate_dsa_config(out)
     return out
@@ -281,7 +395,25 @@ def load_selector_config(cfg: Dict[str, Any]) -> SelectionConfig:
 
 
 def load_app_config(cfg: Dict[str, Any]) -> AppConfig:
-    return AppConfig(
+    """Load and validate the complete application configuration.
+
+    Parameters
+    ----------
+    cfg : Dict[str, Any]
+        Application configuration loaded from YAML.
+
+    Returns
+    -------
+    AppConfig
+        Validated settings.
+
+    Raises
+    ------
+    ValueError
+        If the configuration contains unknown keys or invalid values.
+    """
+    validate_config_keys(cfg)
+    app = AppConfig(
         thresholds=load_thresholds(cfg),
         cv=load_cv_config(cfg),
         item_model=load_model_config(cfg, "item_model"),
@@ -291,6 +423,13 @@ def load_app_config(cfg: Dict[str, Any]) -> AppConfig:
         dsa_data=load_dsa_data_config(cfg),
         selector=load_selector_config(cfg),
     )
+    id_col, ssa, dsa = app.common_data.id_col, app.ssa_data, app.dsa_data
+    validate_distinct_columns("data.ssa", [id_col, ssa.overall_col, *ssa.item_cols])
+    validate_distinct_columns("data.dsa", [
+        id_col, dsa.past_overall_col, *dsa.past_item_cols,
+        dsa.current_overall_col, *dsa.current_item_cols,
+    ])
+    return app
 
 # ----------------------------
 # Validation helpers

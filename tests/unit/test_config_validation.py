@@ -1,0 +1,141 @@
+"""Unit tests for configuration validation.
+
+Copyright (c) 2026 Yuta Wakui
+Licensed under the MIT License.
+"""
+
+import copy
+from pathlib import Path
+
+import pytest
+import yaml
+
+from adaptive_self_assessment.simulation.common import load_app_config
+
+PUBLIC_CONFIGS = ["configs/config.yaml", "configs/template.yaml"]
+
+
+@pytest.fixture
+def cfg():
+    return {
+        "mode": "dsa",
+        "data": {
+            "common": {"skill_name": "s", "id_col": "id", "ignore_items": ["memo"]},
+            "ssa": {"input_path": "a.csv", "overall_col": "y", "item_cols": ["q1", "q2"]},
+            "dsa": {
+                "input_path": "b.csv",
+                "past_overall_col": "py",
+                "past_item_cols": ["p1", "p2"],
+                "current_overall_col": "y",
+                "current_item_cols": ["q1", "q2"],
+            },
+        },
+        "model": {
+            "item_model": {
+                "type": "logistic_regression", "params": {},
+                "param_grid": {"logistic_regression": {"C": [1.0]}},
+            },
+            "overall_model": {"type": "random_forest", "params": {"n_estimators": 5}},
+        },
+        "thresholds": {"RC": 0.8, "RI": 1, "rc_grid": [0.8], "ri_grid": [0.7]},
+        "cv": {"method": "kfold", "folds": 5, "stratified": True, "random_seed": 42},
+        "question_selection": {"strategy": "random", "information_gain": {}},
+        "logging": {"save_logs": True, "log_dir": "l", "timestamped": True},
+        "results": {
+            "save_csv": True, "output_dir": "o", "timestamped": True,
+            "filename_suffix": "", "save_fold_results": True,
+        },
+    }
+
+
+def _set(cfg, path, value):
+    out = copy.deepcopy(cfg)
+    node = out
+    *parents, last = path.split(".")
+    for key in parents:
+        node = node[key]
+    node[last] = value
+    return out
+
+
+@pytest.mark.parametrize("path", PUBLIC_CONFIGS)
+def test_public_configs_are_valid(path):
+    load_app_config(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize("path", PUBLIC_CONFIGS)
+def test_commented_ig_settings_can_be_uncommented_in_place(path):
+    text = Path(path).read_text(encoding="utf-8")
+    start = text.index("  # information_gain:")
+    end = text.index("\n\n", start)
+    block = text[start:end].replace("  # ", "  ")
+    app = load_app_config(yaml.safe_load(text[:start] + block + text[end:]))
+    assert app.selector.information_gain == {"masks_per_row": 8, "model_params": {}}
+
+
+def test_complete_config_is_accepted(cfg):
+    app = load_app_config(cfg)
+    assert app.thresholds.ri == 1.0
+    assert app.cv.folds == 5
+
+
+def test_optional_sections_may_be_omitted_or_empty(cfg):
+    for key in ("model", "thresholds", "cv", "question_selection", "logging", "results"):
+        load_app_config(_set(cfg, key, None))
+    load_app_config({"data": cfg["data"]})
+
+
+@pytest.mark.parametrize("path", [
+    "threshold",
+    "data.sssa",
+    "data.common.ignore_item",
+    "data.ssa.items",
+    "data.dsa.current_items",
+    "model.item",
+    "model.item_model.tpye",
+    "model.overall_model.param",
+    "model.item_model.param_grid.logistic",
+    "thresholds.Rc",
+    "cv.fold",
+    "cv.information_gain",
+    "question_selection.stratgy",
+    "logging.save_log",
+    "results.save_fold_result",
+])
+def test_unknown_keys_are_rejected(cfg, path):
+    with pytest.raises(ValueError, match="Unknown keys"):
+        load_app_config(_set(cfg, path, 1))
+
+
+@pytest.mark.parametrize("path, value, message", [
+    ("cv", [1], "cv must be a mapping"),
+    ("model.item_model", "logistic_regression", "must be a mapping"),
+    ("model.item_model.type", "svm", "type must be one of"),
+    ("cv.folds", 2.9, "cv.folds must be an integer"),
+    ("cv.folds", True, "cv.folds must be an integer"),
+    ("cv.random_seed", "42", "cv.random_seed must be an integer"),
+    ("cv.random_seed", -1, "nonnegative"),
+    ("thresholds.RC", "0.8", "thresholds.RC must be a number"),
+    ("thresholds.RI", True, "thresholds.RI must be a number"),
+    ("thresholds.RC", 80, r"\[0, 1\]"),
+    ("thresholds.RC", float("nan"), r"\[0, 1\]"),
+    ("data.ssa.item_cols", "q1", "must be a list"),
+    ("data.dsa.past_item_cols", "p1", "must be a list"),
+])
+def test_invalid_values_are_rejected(cfg, path, value, message):
+    with pytest.raises(ValueError, match=message):
+        load_app_config(_set(cfg, path, value))
+
+
+@pytest.mark.parametrize("path, value", [
+    ("data.ssa.item_cols", ["q1", "q1"]),               # duplicated item
+    ("data.ssa.item_cols", ["q1", "y"]),                # ground truth as an item
+    ("data.ssa.item_cols", ["q1", "id"]),               # identifier as an item
+    ("data.dsa.current_item_cols", ["q1", "y"]),        # ground truth as an item
+    ("data.dsa.past_item_cols", ["p1", "y"]),           # ground truth as past data
+    ("data.dsa.past_item_cols", ["p1", "q1"]),          # current item as past data
+    ("data.dsa.past_overall_col", "y"),                 # ground truth as past score
+])
+def test_columns_must_have_a_single_role(cfg, path, value):
+    with pytest.raises(ValueError, match="must be distinct"):
+        load_app_config(_set(cfg, path, value))

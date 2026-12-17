@@ -86,12 +86,12 @@ cv:
 #   inter_item_mrmr_unanswered
 #   rubric_based_ig
 #   inter_item_ig_unanswered
-# Optional settings for the IG strategies (defaults shown):
-#   information_gain:
-#     masks_per_row: 8
-#     model_params: {}
 question_selection:
   strategy: "random"
+  # Optional settings for the IG strategies (defaults shown)
+  # information_gain:
+  #   masks_per_row: 8
+  #   model_params: {}
 
 # Simulation logs
 logging:

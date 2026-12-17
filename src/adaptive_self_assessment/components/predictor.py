@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 FrozenParams = Tuple[Tuple[str, Hashable], ...]
 
+SUPPORTED_MODEL_TYPES = ("logistic_regression", "random_forest")
+
 
 def _freeze_params(params: Dict[str, Any]) -> FrozenParams:
     """
