@@ -14,7 +14,7 @@ import yaml
 from adaptive_self_assessment.simulation import (
     adaptive_dsa, adaptive_ssa, non_adaptive_dsa, non_adaptive_ssa,
 )
-from adaptive_self_assessment.simulation.common import (
+from adaptive_self_assessment.simulation.metrics import (
     summarize_log_stats,
     summarize_prediction_metrics,
 )

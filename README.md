@@ -240,7 +240,8 @@ Each seed changes the fold splits, question selection and model seeds; all strat
 | `simulation/adaptive_dsa.py` | Sequential simulation using previous and current responses |
 | `simulation/non_adaptive_ws*.py` | Full-item assessment baselines |
 | `simulation/preprocessing.py` | Fold-level handling of rare score classes |
-| `simulation/common.py` | Configuration validation and metric aggregation |
+| `simulation/config.py` | Configuration loading and validation |
+| `simulation/metrics.py` | Metric calculation and aggregation |
 | `components/selector.py` | Question selection strategies and fold-level statistics |
 | `components/information_gain.py` | Entropy, IG scores and diagnostics |
 | `components/probability_estimator.py` | Masked conditional probability models for IG |

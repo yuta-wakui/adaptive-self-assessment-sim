@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from adaptive_self_assessment.simulation.common import load_app_config
+from adaptive_self_assessment.simulation.config import load_app_config
 
 PUBLIC_CONFIGS = ["configs/config.yaml", "configs/template.yaml"]
 

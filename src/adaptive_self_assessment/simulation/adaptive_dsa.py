@@ -20,10 +20,10 @@ from adaptive_self_assessment.components.selector import (
     QuestionSelector,
     prepare_selection,
 )
-from adaptive_self_assessment.simulation.common import (
+from adaptive_self_assessment.simulation.config import load_app_config
+from adaptive_self_assessment.simulation.metrics import (
     ComplementedItem,
     complement_accuracy,
-    load_app_config,
     summarize_ig_diagnostics,
     summarize_log_stats,
     summarize_prediction_metrics,
@@ -94,6 +94,7 @@ def run_dsa_simulation(
     selector_strategy = app.selector.strategy
 
     # Prepare fold-specific resources using training data only.
+    preparation_start = time.perf_counter()
     selection = prepare_selection(
         train_df=train_df,
         item_cols=ca_cols,
@@ -104,6 +105,7 @@ def run_dsa_simulation(
         fold=fold,
         ig_config=app.selector.information_gain,
     )
+    selection_preparation_time = time.perf_counter() - preparation_start
 
     for _, user in test_df.iterrows():
         user_id = user[id_col]
@@ -127,18 +129,22 @@ def run_dsa_simulation(
             ig_estimator=selection.ig_estimator,
         )
 
-        start_time = time.time()
+        fit_time_before = store.fit_time
+        selection_time = 0.0
+        start_time = time.perf_counter()
 
         # Repeat until all items are answered or complemented.
         while C:
             # Only available response values (and DSA history) reach the selector.
             # Unknown current true values and the current overall score do not.
+            selection_start = time.perf_counter()
             ci = selector.select(
                 C,
                 A=list(Ca.keys()),
                 known=Ca,
                 past=past_values,
             )
+            selection_time += time.perf_counter() - selection_start
 
             # Reveal the actual response only after selecting the question.
             answer = int(user[ci])
@@ -184,7 +190,10 @@ def run_dsa_simulation(
             random_state=cv_seed,
         )
 
-        time_log = time.time() - start_time
+        time_log = time.perf_counter() - start_time
+        # Models are cached within a fold, so fitting is charged to whichever
+        # respondent needs a model first. It is reported separately.
+        fit_time = store.fit_time - fit_time_before
         actual_Ra = int(user[ra_col])
         is_confident = Ra_conf >= RI_THRESHOLD
         comp_acc, correct_comp_items = complement_accuracy(
@@ -207,6 +216,9 @@ def run_dsa_simulation(
             "complemented_items": complemented_items,
             "correct_complement_items": correct_comp_items,
             "response_time": float(time_log),
+            "fit_time": fit_time,
+            "selection_time": selection_time,
+            "prediction_time": time_log - fit_time - selection_time,
             "RC_THRESHOLD": float(RC_THRESHOLD),
             "RI_THRESHOLD": float(RI_THRESHOLD),
             "num_train": len(train_df),
@@ -244,6 +256,7 @@ def run_dsa_simulation(
         "selector_strategy": selector_strategy.value,
         **pred_metrics,
         **log_stats,
+        "selection_preparation_time": selection_preparation_time,
         **ig_stats,
         **preprocessing_stats,
         **evaluation_stats,

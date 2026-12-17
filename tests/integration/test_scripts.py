@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 import yaml
 
-from adaptive_self_assessment.simulation.common import override_mode
+from adaptive_self_assessment.simulation.config import override_mode
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = [

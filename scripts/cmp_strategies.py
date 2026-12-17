@@ -27,13 +27,15 @@ from adaptive_self_assessment.simulation.non_adaptive_dsa import (
 from adaptive_self_assessment.simulation.non_adaptive_ssa import (
     run_non_adaptive_ssa_simulation,
 )
-from adaptive_self_assessment.simulation.common import (
+from adaptive_self_assessment.simulation.config import (
     MODES,
     load_app_config,
     override_mode,
     save_run_config,
+)
+from adaptive_self_assessment.simulation.metrics import (
+    summarize_fold_totals,
     summarize_ig_diagnostics,
-    summarize_evaluation_counts,
     summarize_log_stats,
     summarize_prediction_metrics,
 )
@@ -46,6 +48,7 @@ SUMMARY_METRICS: List[str] = [
     "f1_macro_all",
     "avg_reduction_rate",
     "avg_complement_accuracy",
+    "pooled_complement_accuracy",
     "coverage_over_threshold",
     "accuracy_over_threshold",
     "f1_macro_over_threshold",
@@ -300,7 +303,8 @@ def evaluate_strategy(
         }
 
     # Secondary metric "computation time" at the strategy level (wall time for the full
-    # CV run); avg_response_time below is the per-respondent figure already produced by the sim.
+    # CV run). avg_response_time is per respondent and includes model fitting;
+    # avg_selection_time and avg_prediction_time exclude it.
     row: Dict[str, Any] = {
         "mode": mode,
         "skill_name": skill_name,
@@ -316,7 +320,7 @@ def evaluate_strategy(
         **metrics,
         "elapsed_sec": float(elapsed_sec),
         **ig_stats,
-        **summarize_evaluation_counts(df_fold),
+        **summarize_fold_totals(df_fold),
     }
 
     if save_user_logs and save_logs and logs_all_df is not None:

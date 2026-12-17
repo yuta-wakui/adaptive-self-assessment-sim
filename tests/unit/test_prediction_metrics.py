@@ -7,7 +7,7 @@ Licensed under the MIT License.
 import pandas as pd
 import pytest
 
-from adaptive_self_assessment.simulation.common import summarize_prediction_metrics
+from adaptive_self_assessment.simulation.metrics import summarize_prediction_metrics
 
 
 @pytest.mark.parametrize("confident, coverage", [

@@ -19,13 +19,15 @@ from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
 from adaptive_self_assessment.components.selector import IG_STRATEGIES
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
-from adaptive_self_assessment.simulation.common import (
+from adaptive_self_assessment.simulation.config import (
     MODES,
     load_app_config,
     override_mode,
     save_run_config,
+)
+from adaptive_self_assessment.simulation.metrics import (
+    summarize_fold_totals,
     summarize_ig_diagnostics,
-    summarize_evaluation_counts,
     summarize_log_stats,
     summarize_prediction_metrics,
 )
@@ -318,7 +320,7 @@ def run_simulations(
         "f1_macro_all": f1_macro_all,
         "avg_response_time": avg_response_time,
         **ig_stats,
-        **summarize_evaluation_counts(df_fold),
+        **summarize_fold_totals(df_fold),
     }
 
     results_df = pd.DataFrame([row])

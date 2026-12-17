@@ -12,8 +12,8 @@ import pandas as pd
 
 from adaptive_self_assessment.components.model_store import ModelStore
 from adaptive_self_assessment.components.predictor import predict_overall_ssa
-from adaptive_self_assessment.simulation.common import (
-    load_app_config,
+from adaptive_self_assessment.simulation.config import load_app_config
+from adaptive_self_assessment.simulation.metrics import (
     summarize_log_stats,
     summarize_prediction_metrics,
     validate_columns,
@@ -98,7 +98,8 @@ def run_non_adaptive_ssa_simulation(
             c: int(user[c]) for c in ca_cols
         }
 
-        start_time = time.time()
+        fit_time_before = store.fit_time
+        start_time = time.perf_counter()
 
         # Predict the overall assessment using all current responses.
         Ra_pred, Ra_conf = predict_overall_ssa(
@@ -110,7 +111,10 @@ def run_non_adaptive_ssa_simulation(
             random_state=cv_seed,
         )
 
-        time_log = time.time() - start_time
+        time_log = time.perf_counter() - start_time
+        # Models are cached within a fold, so fitting is charged to whichever
+        # respondent needs a model first. It is reported separately.
+        fit_time = store.fit_time - fit_time_before
 
         actual_Ra = int(user[ra_col])
         is_confident = float(Ra_conf) >= RI_THRESHOLD
@@ -130,6 +134,9 @@ def run_non_adaptive_ssa_simulation(
             "answered_items": sorted(Ca.keys()),
             "complemented_items": [],
             "response_time": float(time_log),
+            "fit_time": fit_time,
+            "selection_time": 0.0,
+            "prediction_time": time_log - fit_time,
             "RC_THRESHOLD": None,
             "RI_THRESHOLD": float(RI_THRESHOLD),
             "num_train": len(train_df),

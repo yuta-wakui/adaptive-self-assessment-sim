@@ -5,6 +5,7 @@ Licensed under the MIT License.
 """
 
 import logging
+import time
 from typing import Any, Dict, Hashable, List, Optional, Tuple
 
 import numpy as np
@@ -268,9 +269,11 @@ def _get_or_fit_model(
             params=model_params,
             random_state=random_state,
         )
+        start_time = time.perf_counter()
         model.fit(X_train, y_train)
 
         if store is not None:
+            store.fit_time += time.perf_counter() - start_time
             store.set(key, model)
 
     return model

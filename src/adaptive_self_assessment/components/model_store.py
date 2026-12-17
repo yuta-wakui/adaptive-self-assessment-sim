@@ -17,9 +17,18 @@ CacheKey = Tuple[Hashable, ...]
 
 @dataclass
 class ModelStore:
-    """Manage trained estimators using hashable cache keys."""
+    """Manage trained estimators using hashable cache keys.
+
+    Attributes
+    ----------
+    models : Dict[CacheKey, BaseEstimator]
+        Cached estimators.
+    fit_time : float
+        Total seconds spent fitting the estimators stored here.
+    """
 
     models: Dict[CacheKey, BaseEstimator] = field(default_factory=dict)
+    fit_time: float = 0.0
 
     def clear(self) -> None:
         """Clear all cached models."""

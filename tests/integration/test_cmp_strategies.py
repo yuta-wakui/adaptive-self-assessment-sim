@@ -16,7 +16,10 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "cmp_strategies.py"
-TIME_COLS = ["avg_response_time", "elapsed_sec"]
+TIME_COLS = [
+    "avg_response_time", "avg_fit_time", "avg_selection_time", "avg_prediction_time",
+    "selection_preparation_time", "elapsed_sec",
+]
 
 spec = importlib.util.spec_from_file_location("cmp_strategies", SCRIPT)
 cmp_strategies = importlib.util.module_from_spec(spec)

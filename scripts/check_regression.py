@@ -21,6 +21,9 @@ STRATEGIES = (
 )
 TIMING_COLUMNS = {
     "response_time", "avg_response_time", "min_response_time", "max_response_time",
+    "fit_time", "selection_time", "prediction_time",
+    "avg_fit_time", "avg_selection_time", "avg_prediction_time",
+    "selection_preparation_time",
 }
 
 
@@ -30,6 +33,11 @@ def git(root, *args):
 
 def compare_csv(before, after):
     left, right = pd.read_csv(before), pd.read_csv(after)
+    # The new revision may add columns, but must keep the existing ones in order.
+    added = [c for c in right.columns if c not in set(left.columns)]
+    if added:
+        print(f"Added columns in {before.name}: {added}")
+        right = right.drop(columns=added)
     if list(left.columns) != list(right.columns):
         raise AssertionError(f"Different columns: {before.name}")
     # Only normalize the explicitly renamed mode labels. Preserve all other values.

@@ -14,7 +14,7 @@ from adaptive_self_assessment.components.selector import (
     SelectionStrategy,
     prepare_selection,
 )
-from adaptive_self_assessment.simulation.common import load_selector_config
+from adaptive_self_assessment.simulation.config import load_selector_config
 
 ITEMS = ["q1", "q2", "q3"]
 IG_PARAMS = sorted(IG_STRATEGIES)

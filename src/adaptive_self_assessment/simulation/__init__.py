@@ -7,7 +7,7 @@ Simulation utilities for adaptive self-assessment.
 -run_non_adaptive_dsa_simulation: Two-session (DSA) non-adaptive baseline
 """
 
-from .common import load_app_config
+from .config import load_app_config
 from .adaptive_ssa import run_ssa_simulation
 from .adaptive_dsa import run_dsa_simulation
 from .non_adaptive_ssa import run_non_adaptive_ssa_simulation

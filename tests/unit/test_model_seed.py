@@ -13,6 +13,7 @@ import yaml
 from adaptive_self_assessment.components import predictor
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.metrics import TIME_COLS
 from adaptive_self_assessment.simulation.non_adaptive_dsa import (
     run_non_adaptive_dsa_simulation,
 )
@@ -45,7 +46,7 @@ def test_random_forest_uses_the_configured_seed(simulate, mode, monkeypatch):
         return model
 
     monkeypatch.setattr(predictor, "_build_model", spy)
-    first = _run(simulate, mode, 7).drop(columns="response_time")
+    first = _run(simulate, mode, 7).drop(columns=["response_time", *TIME_COLS])
     assert set(seeds) == {7}
-    second = _run(simulate, mode, 7).drop(columns="response_time")
+    second = _run(simulate, mode, 7).drop(columns=["response_time", *TIME_COLS])
     pd.testing.assert_frame_equal(first, second)
