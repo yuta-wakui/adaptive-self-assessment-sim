@@ -65,6 +65,7 @@ class CommonDataConfig:
     skill_name: str = "unknown_skill"
     id_col: str = "ID"
     ignore_items: List[str] = field(default_factory=list)
+    min_class_ratio: Optional[float] = None
 
 @dataclass(frozen=True)
 class SSADataConfig:
@@ -120,7 +121,7 @@ CONFIG_KEYS: Dict[str, Tuple[str, ...]] = {
         "question_selection", "logging", "results",
     ),
     "data": ("common", "ssa", "dsa"),
-    "data.common": ("skill_name", "id_col", "ignore_items"),
+    "data.common": ("skill_name", "id_col", "ignore_items", "min_class_ratio"),
     "data.ssa": ("input_path", "overall_col", "item_cols"),
     "data.dsa": (
         "input_path", "past_overall_col", "past_item_cols",
@@ -193,6 +194,16 @@ def _load_column_list(section: Dict[str, Any], key: str, name: str) -> List[str]
     if not isinstance(values, list):
         raise ValueError(f"{name}.{key} must be a list.")
     return [str(x) for x in values]
+
+def _load_min_class_ratio(common: Dict[str, Any]) -> Optional[float]:
+    """Return the minimum class proportion, or None if it is not configured."""
+    value = common.get("min_class_ratio")
+    if value is None:
+        return None
+    ratio = _require_number(value, "data.common.min_class_ratio")
+    if not 0.0 < ratio < 1.0:
+        raise ValueError(f"data.common.min_class_ratio must be in (0, 1): {ratio}")
+    return ratio
 
 def validate_distinct_columns(section: str, columns: Sequence[str]) -> None:
     """Require each column to have a single role within an assessment mode.
@@ -303,6 +314,7 @@ def load_common_data_config(cfg: Dict[str, Any]) -> CommonDataConfig:
         skill_name=str(common.get("skill_name", "unknown_skill")),
         id_col=str(common.get("id_col", "ID")),
         ignore_items=[str(x) for x in ignore],
+        min_class_ratio=_load_min_class_ratio(common),
     )
 
 def load_ssa_data_config(cfg: Dict[str, Any]) -> SSADataConfig:
@@ -539,6 +551,21 @@ def complement_accuracy(complemented_items: Sequence[ComplementedItem]) -> Tuple
 # Metrics summarization
 # ----------------------------
 
+def select_evaluated(logs_df: pd.DataFrame) -> pd.DataFrame:
+    """Return the logs of respondents included in the metrics.
+
+    Respondents outside the target classes are flagged by is_evaluated. Logs
+    without this column are returned unchanged.
+    """
+    if logs_df is None or "is_evaluated" not in logs_df.columns:
+        return logs_df
+    return logs_df[logs_df["is_evaluated"].astype(bool)]
+
+def summarize_evaluation_counts(df_fold: pd.DataFrame) -> Dict[str, int]:
+    """Total the evaluated and excluded test respondents across folds."""
+    cols = [c for c in ("num_test_evaluated", "num_test_excluded") if c in df_fold.columns]
+    return {c: int(df_fold[c].sum()) for c in cols}
+
 def summarize_prediction_metrics(
         logs_df: pd.DataFrame
 ) -> Dict[str, Any]:
@@ -557,6 +584,8 @@ def summarize_prediction_metrics(
         - predicted_ra
         - is_confident
     """
+
+    logs_df = select_evaluated(logs_df)
 
     # empty guard
     if logs_df is None or logs_df.empty:
@@ -619,6 +648,8 @@ def summarize_log_stats(
         - complement_accuracy
         - response_time
     """
+
+    logs_df = select_evaluated(logs_df)
 
     # empty guard
     if logs_df is None or logs_df.empty:
@@ -706,6 +737,7 @@ def summarize_ig_diagnostics(logs_df: pd.DataFrame) -> Dict[str, Any]:
     ValueError
         If IG fields are incomplete or contain invalid aggregate inputs.
     """
+    logs_df = select_evaluated(logs_df)
     if logs_df is None or logs_df.empty:
         return {}
 

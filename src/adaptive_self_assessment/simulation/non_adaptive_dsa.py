@@ -18,6 +18,10 @@ from adaptive_self_assessment.simulation.common import (
     summarize_prediction_metrics,
     validate_columns,
 )
+from adaptive_self_assessment.simulation.preprocessing import (
+    mark_evaluated,
+    remove_rare_classes,
+)
 
 
 def run_non_adaptive_dsa_simulation(
@@ -76,6 +80,12 @@ def run_non_adaptive_dsa_simulation(
 
     validate_columns(train_df, required, "train_df")
     validate_columns(test_df, required, "test_df")
+
+    # Rare classes are identified in and removed from the training data only.
+    min_class_ratio = app.common_data.min_class_ratio
+    train_df, preprocessing_stats = remove_rare_classes(
+        train_df, ra_col, min_class_ratio
+    )
 
     overall_model_type = app.overall_model.type
     cv_seed = int(app.cv.random_seed)
@@ -142,6 +152,9 @@ def run_non_adaptive_dsa_simulation(
         logs.append(user_log)
 
     logs_df = pd.DataFrame(logs)
+    logs_df, evaluation_stats = mark_evaluated(
+        logs_df, train_df[ra_col], min_class_ratio
+    )
 
     pred_metrics = summarize_prediction_metrics(logs_df)
     log_stats = summarize_log_stats(
@@ -159,6 +172,8 @@ def run_non_adaptive_dsa_simulation(
         "selector_strategy": None,
         **pred_metrics,
         **log_stats,
+        **preprocessing_stats,
+        **evaluation_stats,
     }
 
     return sim_results, logs_df

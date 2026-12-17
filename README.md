@@ -100,6 +100,8 @@ python -m pytest
 
 Use the sample configuration at `configs/config.yaml` or copy [configs/template.yaml](configs/template.yaml) to create a custom configuration.
 
+To restrict the evaluation to sufficiently frequent score classes, set `data.common.min_class_ratio` (for example, `0.025`). Classes below this share of a fold's training data are removed from that training data. Test respondents in those classes are excluded from all metrics and counted in `num_test_excluded`.
+
 ### 2. Run adaptive self-assessment
 
 ```bash
@@ -229,6 +231,7 @@ Multiple skill configurations can be supplied to `--configs`. The script saves p
 | `simulation/adaptive_ssa.py` | Sequential simulation using current responses |
 | `simulation/adaptive_dsa.py` | Sequential simulation using previous and current responses |
 | `simulation/non_adaptive_ws*.py` | Full-item assessment baselines |
+| `simulation/preprocessing.py` | Fold-level handling of rare score classes |
 | `simulation/common.py` | Configuration validation and metric aggregation |
 | `components/selector.py` | Question selection strategies and fold-level statistics |
 | `components/information_gain.py` | Entropy, IG scores and diagnostics |

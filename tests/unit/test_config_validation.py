@@ -20,7 +20,8 @@ def cfg():
     return {
         "mode": "dsa",
         "data": {
-            "common": {"skill_name": "s", "id_col": "id", "ignore_items": ["memo"]},
+            "common": {"skill_name": "s", "id_col": "id", "ignore_items": ["memo"],
+                       "min_class_ratio": 0.025},
             "ssa": {"input_path": "a.csv", "overall_col": "y", "item_cols": ["q1", "q2"]},
             "dsa": {
                 "input_path": "b.csv",
@@ -90,6 +91,7 @@ def test_optional_sections_may_be_omitted_or_empty(cfg):
     "data.sssa",
     "data.common.ignore_item",
     "data.ssa.items",
+    "data.ssa.preprocessing",
     "data.dsa.current_items",
     "model.item",
     "model.item_model.tpye",
@@ -119,6 +121,9 @@ def test_unknown_keys_are_rejected(cfg, path):
     ("thresholds.RI", True, "thresholds.RI must be a number"),
     ("thresholds.RC", 80, r"\[0, 1\]"),
     ("thresholds.RC", float("nan"), r"\[0, 1\]"),
+    ("data.common.min_class_ratio", "0.025", "must be a number"),
+    ("data.common.min_class_ratio", 0, r"\(0, 1\)"),
+    ("data.common.min_class_ratio", 2.5, r"\(0, 1\)"),
     ("data.ssa.item_cols", "q1", "must be a list"),
     ("data.dsa.past_item_cols", "p1", "must be a list"),
 ])

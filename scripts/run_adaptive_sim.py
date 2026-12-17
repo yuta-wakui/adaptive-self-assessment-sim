@@ -25,6 +25,7 @@ from adaptive_self_assessment.simulation.common import (
     override_mode,
     save_run_config,
     summarize_ig_diagnostics,
+    summarize_evaluation_counts,
     summarize_log_stats,
     summarize_prediction_metrics,
 )
@@ -260,14 +261,12 @@ def run_simulations(
     # compute overall metrics
     if cv_method == "loo":
         # calculate metrics from all logs combined
-        pred_logs = logs_all[["actual_ra", "predicted_ra", "is_confident"]].copy()
-
         if mode == "ssa":
             total_q = len(app.ssa_data.item_cols)
         else:
             total_q = len(app.dsa_data.current_item_cols)
 
-        pred_metrics = summarize_prediction_metrics(pred_logs)
+        pred_metrics = summarize_prediction_metrics(logs_all)
         log_stats = summarize_log_stats(logs_all, total_questions=total_q)
 
         accuracy_over_threshold = pred_metrics.get("accuracy_over_threshold")
@@ -319,6 +318,7 @@ def run_simulations(
         "f1_macro_all": f1_macro_all,
         "avg_response_time": avg_response_time,
         **ig_stats,
+        **summarize_evaluation_counts(df_fold),
     }
 
     results_df = pd.DataFrame([row])

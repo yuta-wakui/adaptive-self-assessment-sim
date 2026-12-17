@@ -24,6 +24,7 @@ from adaptive_self_assessment.simulation.common import (
     override_mode,
     save_run_config,
     summarize_ig_diagnostics,
+    summarize_evaluation_counts,
     summarize_log_stats,
     summarize_prediction_metrics,
 )
@@ -332,6 +333,7 @@ def compare_params(
                 "overall_params": str(overall_var),
                 **metrics,
                 **ig_stats,
+                **summarize_evaluation_counts(df_fold),
             }
 
             # flatten variable params for easy filtering/sorting
