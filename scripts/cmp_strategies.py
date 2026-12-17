@@ -21,6 +21,12 @@ from threadpoolctl import threadpool_limits
 from adaptive_self_assessment.components.selector import IG_STRATEGIES, SelectionStrategy
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
+from adaptive_self_assessment.simulation.non_adaptive_dsa import (
+    run_non_adaptive_dsa_simulation,
+)
+from adaptive_self_assessment.simulation.non_adaptive_ssa import (
+    run_non_adaptive_ssa_simulation,
+)
 from adaptive_self_assessment.simulation.common import (
     MODES,
     load_app_config,
@@ -45,6 +51,10 @@ SUMMARY_METRICS: List[str] = [
     "f1_macro_over_threshold",
 ]
 REFERENCE_STRATEGY = SelectionStrategy.RANDOM.value
+
+# Full-item assessment, evaluated alongside the strategies on the same splits.
+BASELINE = "all_items"
+LOSS_METRICS: List[str] = ["accuracy_all", "f1_macro_all"]
 
 
 def load_config(path: str) -> Dict[str, Any]:
@@ -113,7 +123,8 @@ def evaluate_strategy(
     cfg : Dict[str, Any]
         Skill configuration (a single skill, mode and random seed)
     strategy : str
-        Strategy replacing question_selection.strategy
+        Strategy replacing question_selection.strategy, or BASELINE to predict the
+        overall score from all actual responses without question selection
     save_user_logs : bool
         Whether to save a user-log CSV
     log_run_dir : str
@@ -196,11 +207,20 @@ def evaluate_strategy(
     # fixed splits for every strategy: this is what keeps the comparison fair
     splits = list(splitter.split(df, y))
 
-    sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
+    is_baseline = strategy == BASELINE
+    if is_baseline:
+        sim_fn = (
+            run_non_adaptive_ssa_simulation
+            if mode == "ssa"
+            else run_non_adaptive_dsa_simulation
+        )
+    else:
+        sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
 
     cfg_g = dict(cfg)
-    cfg_g["question_selection"] = dict(cfg.get("question_selection", {}) or {})
-    cfg_g["question_selection"]["strategy"] = strategy
+    if not is_baseline:
+        cfg_g["question_selection"] = dict(cfg.get("question_selection", {}) or {})
+        cfg_g["question_selection"]["strategy"] = strategy
 
     # prevent per-fold log saving inside sim
     cfg_g["logging"] = dict(cfg.get("logging", {}) or {})
@@ -235,7 +255,7 @@ def evaluate_strategy(
     df_fold = pd.DataFrame(fold_results)
 
     # Pool diagnostics across respondents even when log saving is disabled.
-    is_ig = SelectionStrategy(strategy) in IG_STRATEGIES
+    is_ig = not is_baseline and SelectionStrategy(strategy) in IG_STRATEGIES
     logs_all_df = None
     if cv_method == "loo" or is_ig or (save_user_logs and save_logs):
         with warnings.catch_warnings():
@@ -287,9 +307,9 @@ def evaluate_strategy(
         "csv_path": input_path,
         "cv_seed": random_seed,
         "strategy": strategy,
-        "item_model": item_type,
+        "item_model": None if is_baseline else item_type,
         "overall_model": overall_type,
-        "RC_THRESHOLD": RC_THRESHOLD,
+        "RC_THRESHOLD": None if is_baseline else RC_THRESHOLD,
         "RI_THRESHOLD": RI_THRESHOLD,
         "cv_method": cv_method,
         "num_folds": len(splits),
@@ -363,6 +383,8 @@ def summarize_seeds(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
         "overall": skills are averaged within each seed, then mean and SD over seeds.
         "difference_by_skill", "difference_overall": the same for differences from the
         reference strategy, if it was evaluated.
+        "loss_by_skill", "loss_overall": the same for the performance loss, defined as
+        the full-item baseline minus the strategy, if the baseline was evaluated.
     """
     keys = ["mode", "skill_name", "cv_seed", "strategy"]
     if df.duplicated(keys).any():
@@ -373,36 +395,43 @@ def summarize_seeds(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
         values[col] = pd.to_numeric(df[col], errors="coerce")
 
     def aggregate(data: pd.DataFrame, by: List[str]) -> pd.DataFrame:
+        metrics = [c for c in SUMMARY_METRICS if c in data.columns]
         groups = data.groupby(by, sort=False)
-        out = groups[SUMMARY_METRICS].agg(["mean", "std"])
+        out = groups[metrics].agg(["mean", "std"])
         out.columns = [f"{metric}_{stat}" for metric, stat in out.columns]
         out.insert(0, "num_seeds", groups["cv_seed"].nunique())
         return out.reset_index()
 
     def summarize(data: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
-        skill_means = data.groupby(
+        skill_means = data.drop(columns="skill_name").groupby(
             ["mode", "strategy", "cv_seed"], sort=False
-        )[SUMMARY_METRICS].mean().reset_index()
+        ).mean().reset_index()
         return (
             aggregate(data, ["mode", "skill_name", "strategy"]),
             aggregate(skill_means, ["mode", "strategy"]),
         )
 
+    def subtract(data: pd.DataFrame, name: str, metrics: List[str]) -> pd.DataFrame:
+        """Return data minus the named strategy at the same skill and seed."""
+        units = ["mode", "skill_name", "cv_seed"]
+        other = data[units].merge(
+            values[values["strategy"] == name], on=units, how="left"
+        )
+        out = data[keys].copy()
+        out[metrics] = data[metrics].to_numpy() - other[metrics].to_numpy()
+        return out
+
     tables = dict(zip(("by_skill", "overall"), summarize(values)))
-    if REFERENCE_STRATEGY in set(values["strategy"]):
-        reference = values[values["strategy"] == REFERENCE_STRATEGY]
-        paired = values[["mode", "skill_name", "cv_seed"]].merge(
-            reference, on=["mode", "skill_name", "cv_seed"], how="left"
-        )
-        diff = values.copy()
-        diff[SUMMARY_METRICS] = (
-            values[SUMMARY_METRICS].to_numpy() - paired[SUMMARY_METRICS].to_numpy()
-        )
-        diff = diff[diff["strategy"] != REFERENCE_STRATEGY]
-        if not diff.empty:
-            tables.update(
-                zip(("difference_by_skill", "difference_overall"), summarize(diff))
-            )
+    evaluated = set(values["strategy"])
+    adaptive = values[values["strategy"] != BASELINE]
+    others = adaptive[adaptive["strategy"] != REFERENCE_STRATEGY]
+    if REFERENCE_STRATEGY in evaluated and not others.empty:
+        diff = subtract(others, REFERENCE_STRATEGY, SUMMARY_METRICS)
+        tables.update(zip(("difference_by_skill", "difference_overall"), summarize(diff)))
+    if BASELINE in evaluated and not adaptive.empty:
+        loss = subtract(adaptive, BASELINE, LOSS_METRICS)
+        loss[LOSS_METRICS] = -loss[LOSS_METRICS]
+        tables.update(zip(("loss_by_skill", "loss_overall"), summarize(loss)))
     return tables
 
 
@@ -414,6 +443,7 @@ def compare_strategies_across_skills(
     mode: Optional[str] = None,
     seeds: Optional[List[int]] = None,
     jobs: int = 1,
+    include_baseline: bool = False,
 ) -> pd.DataFrame:
     """
     Compare question selection strategies for each of several skill configuration files,
@@ -439,6 +469,8 @@ def compare_strategies_across_skills(
     jobs : int
         Number of evaluations run in parallel. Results do not depend on it, but
         computation times are only comparable with a single job
+    include_baseline : bool
+        Whether to evaluate full-item assessment on the same splits as "all_items"
 
     Returns
     -------
@@ -448,6 +480,8 @@ def compare_strategies_across_skills(
     strategies = [SelectionStrategy(s).value for s in (strategies or ALL_STRATEGIES)]
     if len(set(strategies)) != len(strategies):
         raise ValueError("Strategies must be distinct.")
+    if include_baseline:
+        strategies = [BASELINE, *strategies]
     if seeds is not None and len(set(seeds)) != len(seeds):
         raise ValueError("Seeds must be distinct.")
     if jobs < 1:
@@ -544,6 +578,10 @@ if __name__ == "__main__":
         "--jobs", type=int, default=1,
         help="Number of parallel processes (use 1 to compare computation times)",
     )
+    p.add_argument(
+        "--include_baseline", action="store_true",
+        help="Also evaluate the full-item baseline and the performance loss",
+    )
     p.add_argument("--outdir", default="outputs/results/cmp_strategies")
     p.add_argument("--no_user_logs", action="store_true")
     args = p.parse_args()
@@ -560,4 +598,5 @@ if __name__ == "__main__":
         mode=args.mode,
         seeds=args.seeds,
         jobs=args.jobs,
+        include_baseline=args.include_baseline,
     )

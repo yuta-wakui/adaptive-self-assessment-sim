@@ -222,10 +222,10 @@ Multiple skill configurations can be supplied to `--configs`. The script saves p
 To report the mean and standard deviation over several random seeds, use `--seeds`. Use `--jobs` to run evaluations in parallel:
 
 ```bash
-python scripts/cmp_strategies.py --seeds 42 43 44 45 46 --jobs 8
+python scripts/cmp_strategies.py --include_baseline --seeds 42 43 44 45 46 --jobs 8
 ```
 
-Each seed changes the fold splits, question selection and model seeds; all strategies share the same splits within a seed. Per-seed results are saved in `seed<seed>/`, and `seed_summary_*.csv` contain the mean and standard deviation by skill and overall, as well as paired differences from the random strategy. The standard deviation describes variation from re-splitting the same data, not from sampling new respondents. Computation times are only comparable with `--jobs 1`.
+Each seed changes the fold splits, question selection and model seeds; all strategies share the same splits within a seed. Per-seed results are saved in `seed<seed>/`, and `seed_summary_*.csv` contain the mean and standard deviation by skill and overall, as well as paired differences from the random strategy. `--include_baseline` adds full-item assessment (`all_items`) on the same splits, and `seed_summary_loss_*.csv` report the performance loss (baseline minus strategy). The standard deviation describes variation from re-splitting the same data, not from sampling new respondents. Computation times are only comparable with `--jobs 1`.
 
 **Note:** The comparison script currently supports k-fold cross-validation (including stratified k-fold), not Leave-One-Out (LOO). For LOO experiments, use `scripts/run_adaptive_sim.py` with `cv.method: loo` and run each selection strategy separately while keeping the remaining experimental settings fixed.
 

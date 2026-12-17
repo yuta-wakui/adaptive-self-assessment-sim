@@ -88,6 +88,50 @@ def test_default_run_keeps_the_single_seed_layout(tmp_path):
     assert set(_table(out)["cv_seed"]) == {42}
 
 
+def test_baseline_matches_the_non_adaptive_script(tmp_path):
+    config = _config(tmp_path, "a")
+    out = _run([config], tmp_path / "b", "--include_baseline", "--seeds", "42",
+               "--no_user_logs")
+    df = _table(out).set_index("strategy")
+    assert list(df.index) == ["all_items", "random", "rubric_based_maxrev"]
+    assert df.loc["all_items", "avg_reduction_rate"] == 0
+    assert pd.isna(df.loc["all_items", "RC_THRESHOLD"])
+
+    cfg = yaml.safe_load(Path(config).read_text(encoding="utf-8"))
+    cfg["results"]["output_dir"] = str(tmp_path / "n")
+    Path(config).write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts/run_non_adaptive_sim.py"), "--config", config],
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, check=True, capture_output=True,
+    )
+    (path,) = (tmp_path / "n").rglob("non_adaptive_ssa_results_*.csv")
+    expected = pd.read_csv(path).iloc[0]
+    for metric in ("accuracy_all", "f1_macro_all", "coverage_over_threshold"):
+        assert df.loc["all_items", metric] == expected[metric]
+
+    loss = pd.read_csv(out / "seed_summary_loss_by_skill.csv").set_index("strategy")
+    assert loss.loc["random", "accuracy_all_mean"] == pytest.approx(
+        df.loc["all_items", "accuracy_all"] - df.loc["random", "accuracy_all"]
+    )
+
+
+def test_summary_uses_paired_loss_from_the_baseline():
+    scores = {1: {"all_items": 0.8, "random": 0.6, "x": 0.7},
+              2: {"all_items": 0.6, "random": 0.5, "x": 0.5}}
+    df = pd.DataFrame([
+        {"mode": "ssa", "skill_name": "a", "cv_seed": seed, "strategy": s,
+         **{m: v for m in cmp_strategies.SUMMARY_METRICS}}
+        for seed, values in scores.items() for s, v in values.items()
+    ])
+    tables = cmp_strategies.summarize_seeds(df)
+    loss = tables["loss_overall"].set_index("strategy")
+    assert list(loss.index) == ["random", "x"]
+    assert loss["accuracy_all_mean"].tolist() == pytest.approx([0.15, 0.1])
+    assert loss.loc["x", "accuracy_all_std"] == pytest.approx(0)
+    assert "avg_reduction_rate_mean" not in loss.columns
+    assert tables["difference_overall"]["strategy"].tolist() == ["x"]
+
+
 def test_summary_uses_paired_differences():
     acc = {("a", 1): (0.5, 0.6), ("a", 2): (0.7, 0.9), ("b", 1): (0.1, 0.1), ("b", 2): (0.3, 0.3)}
     df = pd.DataFrame([
