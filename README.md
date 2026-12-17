@@ -219,6 +219,14 @@ python scripts/cmp_strategies.py --configs configs/config.yaml --strategies rand
 
 Multiple skill configurations can be supplied to `--configs`. The script saves per-skill and combined comparison tables under `outputs/results/cmp_strategies/<timestamp>/`, with one row per skill and strategy in the combined table. Respondent-level logs are saved under `outputs/logs/<mode>/user_logs_strategies/` by default, subject to the logging configuration. Use `--no_user_logs` to disable them.
 
+To report the mean and standard deviation over several random seeds, use `--seeds`. Use `--jobs` to run evaluations in parallel:
+
+```bash
+python scripts/cmp_strategies.py --seeds 42 43 44 45 46 --jobs 8
+```
+
+Each seed changes the fold splits, question selection and model seeds; all strategies share the same splits within a seed. Per-seed results are saved in `seed<seed>/`, and `seed_summary_*.csv` contain the mean and standard deviation by skill and overall, as well as paired differences from the random strategy. The standard deviation describes variation from re-splitting the same data, not from sampling new respondents. Computation times are only comparable with `--jobs 1`.
+
 **Note:** The comparison script currently supports k-fold cross-validation (including stratified k-fold), not Leave-One-Out (LOO). For LOO experiments, use `scripts/run_adaptive_sim.py` with `cv.method: loo` and run each selection strategy separately while keeping the remaining experimental settings fixed.
 
 ## Code structure and extension points

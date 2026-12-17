@@ -9,18 +9,21 @@ import glob
 import os
 import time
 import warnings
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pandas as pd
 import yaml
 from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
+from threadpoolctl import threadpool_limits
 
 from adaptive_self_assessment.components.selector import IG_STRATEGIES, SelectionStrategy
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
 from adaptive_self_assessment.simulation.common import (
     MODES,
+    load_app_config,
     override_mode,
     save_run_config,
     summarize_ig_diagnostics,
@@ -30,6 +33,18 @@ from adaptive_self_assessment.simulation.common import (
 )
 
 ALL_STRATEGIES: List[str] = [s.value for s in SelectionStrategy]
+
+# Metrics summarized across random seeds.
+SUMMARY_METRICS: List[str] = [
+    "accuracy_all",
+    "f1_macro_all",
+    "avg_reduction_rate",
+    "avg_complement_accuracy",
+    "coverage_over_threshold",
+    "accuracy_over_threshold",
+    "f1_macro_over_threshold",
+]
+REFERENCE_STRATEGY = SelectionStrategy.RANDOM.value
 
 
 def load_config(path: str) -> Dict[str, Any]:
@@ -80,43 +95,35 @@ def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
     return float(s.mean())
 
 
-def compare_strategies(
+def evaluate_strategy(
     cfg: Dict[str, Any],
-    strategies: Optional[List[str]] = None,
-    output_dir: str = "outputs/results/cmp_strategies",
-    save_user_logs: bool = True,
-    run_id: Optional[str] = None,
-) -> pd.DataFrame:
+    strategy: str,
+    save_user_logs: bool,
+    log_run_dir: str,
+) -> Dict[str, Any]:
     """
-    Compare question selection strategies for a single skill configuration (a single cfg),
-    swapping only question_selection.strategy. Fold splits, model settings, and thresholds
-    stay fixed at the cfg's own values and are shared across every strategy.
+    Cross-validate one question selection strategy for a single skill configuration.
+    Fold splits depend only on the data and the cfg's CV settings, so every strategy
+    evaluated with the same cfg shares identical splits.
     K-Fold uses fold means; LOO pools respondent predictions. IG diagnostics
     are pooled for both CV methods.
 
     Parameters
     ----------
     cfg : Dict[str, Any]
-        Skill configuration to compare (a single skill, a single mode)
-    strategies : Optional[List[str]]
-        Strategies to compare (default: all implemented strategies)
-    output_dir : str
-        Base output directory for the comparison CSV
+        Skill configuration (a single skill, mode and random seed)
+    strategy : str
+        Strategy replacing question_selection.strategy
     save_user_logs : bool
-        Whether to save a user-log CSV per strategy
-    run_id : Optional[str]
-        Timestamp for the output directory (shared across skills when combining results)
+        Whether to save a user-log CSV
+    log_run_dir : str
+        Run- and seed-specific subdirectory for user logs
 
     Returns
     -------
-    comparison_df : pd.DataFrame
-        One row per strategy
+    row : Dict[str, Any]
+        Experimental conditions and metrics
     """
-    strategies = list(strategies) if strategies else list(ALL_STRATEGIES)
-    strategies = [SelectionStrategy(strategy).value for strategy in strategies]
-    if len(set(strategies)) != len(strategies):
-        raise ValueError("Strategies must be distinct.")
-
     # ---- mode ----
     mode = str(cfg.get("mode", "ssa")).lower()
     if mode not in ("ssa", "dsa"):
@@ -174,9 +181,8 @@ def compare_strategies(
     logging_cfg = cfg.get("logging", {})
     save_logs = bool(logging_cfg.get("save_logs", True))
     base_log_dir = logging_cfg.get("log_dir", "outputs/logs")
-    timestamped = bool(logging_cfg.get("timestamped", True))
 
-    # ---- load df once ----
+    # ---- load data ----
     df = pd.read_csv(input_path)
     drop_cols = [c for c in ignore_items if c in df.columns]
     if drop_cols:
@@ -190,138 +196,214 @@ def compare_strategies(
     # fixed splits for every strategy: this is what keeps the comparison fair
     splits = list(splitter.split(df, y))
 
-    # ---- output base ----
-    run_id = run_id or datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_base = os.path.join(output_dir, run_id)
-    os.makedirs(out_base, exist_ok=True)
-    # The compared strategies are recorded in the comparison table.
-    save_run_config(
-        cfg, out_base, f"{mode}_{skill_name}_strategy_comparison_config.yaml"
-    )
-
-    comparison_rows: List[Dict[str, Any]] = []
-
     sim_fn = run_ssa_simulation if mode == "ssa" else run_dsa_simulation
 
-    for strategy in strategies:
-        cfg_g = dict(cfg)
-        cfg_g["question_selection"] = dict(cfg.get("question_selection", {}) or {})
-        cfg_g["question_selection"]["strategy"] = strategy
+    cfg_g = dict(cfg)
+    cfg_g["question_selection"] = dict(cfg.get("question_selection", {}) or {})
+    cfg_g["question_selection"]["strategy"] = strategy
 
-        # prevent per-fold log saving inside sim
-        cfg_g["logging"] = dict(cfg.get("logging", {}) or {})
-        cfg_g["logging"]["save_logs"] = False
+    # prevent per-fold log saving inside sim
+    cfg_g["logging"] = dict(cfg.get("logging", {}) or {})
+    cfg_g["logging"]["save_logs"] = False
 
-        print(f"\n=== {mode.upper()} [{skill_name}] strategy={strategy} ===")
+    print(f"\n=== {mode.upper()} [{skill_name}] strategy={strategy} ===")
 
-        fold_results: List[Dict[str, Any]] = []
-        all_logs: List[pd.DataFrame] = []
+    fold_results: List[Dict[str, Any]] = []
+    all_logs: List[pd.DataFrame] = []
 
-        start = time.time()
-        for fold, (train_idx, test_idx) in enumerate(splits, start=0):
-            train_df = df.iloc[train_idx].copy()
-            test_df = df.iloc[test_idx].copy()
+    start = time.time()
+    for fold, (train_idx, test_idx) in enumerate(splits, start=0):
+        train_df = df.iloc[train_idx].copy()
+        test_df = df.iloc[test_idx].copy()
 
-            sim_result, logs_df = sim_fn(train_df=train_df, test_df=test_df, cfg=cfg_g, fold=fold)
+        sim_result, logs_df = sim_fn(train_df=train_df, test_df=test_df, cfg=cfg_g, fold=fold)
 
-            sim_result = dict(sim_result)
-            sim_result["fold"] = fold
-            sim_result["mode"] = mode
-            sim_result["csv_path"] = input_path
-            fold_results.append(sim_result)
+        sim_result = dict(sim_result)
+        sim_result["fold"] = fold
+        sim_result["mode"] = mode
+        sim_result["csv_path"] = input_path
+        fold_results.append(sim_result)
 
-            logs_df = logs_df.copy()
-            logs_df["fold"] = fold
-            logs_df["mode"] = mode
-            logs_df["skill_name"] = skill_name
-            logs_df["strategy"] = strategy
-            all_logs.append(logs_df)
-        elapsed_sec = time.time() - start
+        logs_df = logs_df.copy()
+        logs_df["fold"] = fold
+        logs_df["mode"] = mode
+        logs_df["skill_name"] = skill_name
+        logs_df["strategy"] = strategy
+        all_logs.append(logs_df)
+    elapsed_sec = time.time() - start
 
-        df_fold = pd.DataFrame(fold_results)
+    df_fold = pd.DataFrame(fold_results)
 
-        # Pool diagnostics across respondents even when log saving is disabled.
-        is_ig = SelectionStrategy(strategy) in IG_STRATEGIES
-        logs_all_df = None
-        if cv_method == "loo" or is_ig or (save_user_logs and save_logs):
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore", FutureWarning)
-                logs_all_df = pd.concat(all_logs, ignore_index=True)
+    # Pool diagnostics across respondents even when log saving is disabled.
+    is_ig = SelectionStrategy(strategy) in IG_STRATEGIES
+    logs_all_df = None
+    if cv_method == "loo" or is_ig or (save_user_logs and save_logs):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", FutureWarning)
+            logs_all_df = pd.concat(all_logs, ignore_index=True)
 
-        ig_stats = summarize_ig_diagnostics(logs_all_df) if is_ig else {}
-        if is_ig and not ig_stats:
-            raise ValueError(f"Missing IG diagnostics for strategy '{strategy}'.")
+    ig_stats = summarize_ig_diagnostics(logs_all_df) if is_ig else {}
+    if is_ig and not ig_stats:
+        raise ValueError(f"Missing IG diagnostics for strategy '{strategy}'.")
 
-        # Preserve fold means for K-Fold; pool predictions for LOO.
-        if cv_method == "loo":
-            total_q = len(ws_cfg["item_cols" if mode == "ssa" else "current_item_cols"])
-            pred_metrics = summarize_prediction_metrics(logs_all_df)
-            log_stats = summarize_log_stats(logs_all_df, total_questions=total_q)
-            metrics = {
-                "total_questions": total_q,
-                "avg_answered_questions": log_stats["avg_answered_questions"],
-                "avg_complemented_questions": log_stats["avg_complemented_questions"],
-                "avg_complement_accuracy": log_stats["avg_complement_accuracy"],
-                "avg_reduction_rate": log_stats["reduction_rate"],
-                "accuracy_over_threshold": pred_metrics["accuracy_over_threshold"],
-                "f1_macro_over_threshold": pred_metrics["f1_macro_over_threshold"],
-                "coverage_over_threshold": pred_metrics["coverage_over_threshold"],
-                "accuracy_all": pred_metrics["accuracy_all"],
-                "f1_macro_all": pred_metrics["f1_macro_all"],
-                "avg_response_time": log_stats["avg_response_time"],
-            }
-        else:
-            metrics = {
-                "total_questions": _calc_mean(df_fold, "total_questions"),
-                "avg_answered_questions": _calc_mean(df_fold, "avg_answered_questions"),
-                "avg_complemented_questions": _calc_mean(df_fold, "avg_complemented_questions"),
-                "avg_complement_accuracy": _calc_mean(df_fold, "avg_complement_accuracy"),
-                "avg_reduction_rate": _calc_mean(df_fold, "reduction_rate"),
-                "accuracy_over_threshold": _calc_mean(df_fold, "accuracy_over_threshold"),
-                "f1_macro_over_threshold": _calc_mean(df_fold, "f1_macro_over_threshold"),
-                "coverage_over_threshold": _calc_mean(df_fold, "coverage_over_threshold"),
-                "accuracy_all": _calc_mean(df_fold, "accuracy_all"),
-                "f1_macro_all": _calc_mean(df_fold, "f1_macro_all"),
-                "avg_response_time": _calc_mean(df_fold, "avg_response_time"),
-            }
-
-        # Secondary metric "computation time" at the strategy level (wall time for the full
-        # CV run); avg_response_time below is the per-respondent figure already produced by the sim.
-        row: Dict[str, Any] = {
-            "mode": mode,
-            "skill_name": skill_name,
-            "csv_path": input_path,
-            "cv_seed": random_seed,
-            "strategy": strategy,
-            "item_model": item_type,
-            "overall_model": overall_type,
-            "RC_THRESHOLD": RC_THRESHOLD,
-            "RI_THRESHOLD": RI_THRESHOLD,
-            "cv_method": cv_method,
-            "num_folds": len(splits),
-            **metrics,
-            "elapsed_sec": float(elapsed_sec),
-            **ig_stats,
-            **summarize_evaluation_counts(df_fold),
+    # Preserve fold means for K-Fold; pool predictions for LOO.
+    if cv_method == "loo":
+        total_q = len(ws_cfg["item_cols" if mode == "ssa" else "current_item_cols"])
+        pred_metrics = summarize_prediction_metrics(logs_all_df)
+        log_stats = summarize_log_stats(logs_all_df, total_questions=total_q)
+        metrics = {
+            "total_questions": total_q,
+            "avg_answered_questions": log_stats["avg_answered_questions"],
+            "avg_complemented_questions": log_stats["avg_complemented_questions"],
+            "avg_complement_accuracy": log_stats["avg_complement_accuracy"],
+            "avg_reduction_rate": log_stats["reduction_rate"],
+            "accuracy_over_threshold": pred_metrics["accuracy_over_threshold"],
+            "f1_macro_over_threshold": pred_metrics["f1_macro_over_threshold"],
+            "coverage_over_threshold": pred_metrics["coverage_over_threshold"],
+            "accuracy_all": pred_metrics["accuracy_all"],
+            "f1_macro_all": pred_metrics["f1_macro_all"],
+            "avg_response_time": log_stats["avg_response_time"],
         }
-        comparison_rows.append(row)
+    else:
+        metrics = {
+            "total_questions": _calc_mean(df_fold, "total_questions"),
+            "avg_answered_questions": _calc_mean(df_fold, "avg_answered_questions"),
+            "avg_complemented_questions": _calc_mean(df_fold, "avg_complemented_questions"),
+            "avg_complement_accuracy": _calc_mean(df_fold, "avg_complement_accuracy"),
+            "avg_reduction_rate": _calc_mean(df_fold, "reduction_rate"),
+            "accuracy_over_threshold": _calc_mean(df_fold, "accuracy_over_threshold"),
+            "f1_macro_over_threshold": _calc_mean(df_fold, "f1_macro_over_threshold"),
+            "coverage_over_threshold": _calc_mean(df_fold, "coverage_over_threshold"),
+            "accuracy_all": _calc_mean(df_fold, "accuracy_all"),
+            "f1_macro_all": _calc_mean(df_fold, "f1_macro_all"),
+            "avg_response_time": _calc_mean(df_fold, "avg_response_time"),
+        }
 
-        if save_user_logs and save_logs and logs_all_df is not None:
+    # Secondary metric "computation time" at the strategy level (wall time for the full
+    # CV run); avg_response_time below is the per-respondent figure already produced by the sim.
+    row: Dict[str, Any] = {
+        "mode": mode,
+        "skill_name": skill_name,
+        "csv_path": input_path,
+        "cv_seed": random_seed,
+        "strategy": strategy,
+        "item_model": item_type,
+        "overall_model": overall_type,
+        "RC_THRESHOLD": RC_THRESHOLD,
+        "RI_THRESHOLD": RI_THRESHOLD,
+        "cv_method": cv_method,
+        "num_folds": len(splits),
+        **metrics,
+        "elapsed_sec": float(elapsed_sec),
+        **ig_stats,
+        **summarize_evaluation_counts(df_fold),
+    }
 
-            log_subdir = os.path.join(base_log_dir, mode, "user_logs_strategies")
-            if timestamped:
-                log_subdir = os.path.join(log_subdir, run_id)
-            os.makedirs(log_subdir, exist_ok=True)
+    if save_user_logs and save_logs and logs_all_df is not None:
 
-            log_name = f"{mode}_{skill_name}_user_logs_{strategy}.csv"
-            logs_all_df.to_csv(os.path.join(log_subdir, log_name), index=False)
-            print(f"Saved user logs: {os.path.join(log_subdir, log_name)}")
+        log_subdir = os.path.join(
+            base_log_dir, mode, "user_logs_strategies", log_run_dir
+        )
+        os.makedirs(log_subdir, exist_ok=True)
 
-    comparison_df = pd.DataFrame(comparison_rows)
-    comp_path = os.path.join(out_base, f"{mode}_{skill_name}_strategy_comparison.csv")
-    comparison_df.to_csv(comp_path, index=False)
-    print(f"\nSaved comparison to: {comp_path}")
-    return comparison_df
+        log_name = f"{mode}_{skill_name}_user_logs_{strategy}.csv"
+        logs_all_df.to_csv(os.path.join(log_subdir, log_name), index=False)
+        print(f"Saved user logs: {os.path.join(log_subdir, log_name)}")
+
+    return row
+
+
+def _with_seed(cfg: Dict[str, Any], seed: Optional[int]) -> Dict[str, Any]:
+    """Return the configuration with cv.random_seed replaced, if a seed is given."""
+    if seed is None:
+        return cfg
+    return {**cfg, "cv": {**(cfg.get("cv") or {}), "random_seed": seed}}
+
+
+def _run_tasks(
+    tasks: List[Tuple[Dict[str, Any], str, bool, str]], jobs: int
+) -> Iterator[Tuple[int, Dict[str, Any]]]:
+    """Yield (task index, row) as soon as each evaluation finishes."""
+    if jobs == 1:
+        for i, task in enumerate(tasks):
+            yield i, evaluate_strategy(*task)
+        return
+
+    # One numerical thread per process avoids competing for the same cores.
+    with ProcessPoolExecutor(
+        max_workers=jobs, initializer=threadpool_limits, initargs=(1,)
+    ) as pool:
+        futures = {pool.submit(evaluate_strategy, *t): i for i, t in enumerate(tasks)}
+        try:
+            for future in as_completed(futures):
+                yield futures[future], future.result()
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+
+
+def summarize_seeds(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
+    """
+    Summarize strategy results across random seeds.
+
+    Standard deviations use n - 1 and describe variation from re-splitting the same
+    data and refitting the models, not from sampling new respondents. Differences are
+    paired: each strategy is compared with the reference at the same seed (and skill)
+    before averaging.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        One row per mode, skill, seed and strategy
+
+    Returns
+    -------
+    tables : Dict[str, pd.DataFrame]
+        "by_skill": mean and SD over seeds for each skill.
+        "overall": skills are averaged within each seed, then mean and SD over seeds.
+        "difference_by_skill", "difference_overall": the same for differences from the
+        reference strategy, if it was evaluated.
+    """
+    keys = ["mode", "skill_name", "cv_seed", "strategy"]
+    if df.duplicated(keys).any():
+        raise ValueError("Each skill, seed and strategy must be evaluated once.")
+
+    values = df[keys].copy()
+    for col in SUMMARY_METRICS:
+        values[col] = pd.to_numeric(df[col], errors="coerce")
+
+    def aggregate(data: pd.DataFrame, by: List[str]) -> pd.DataFrame:
+        groups = data.groupby(by, sort=False)
+        out = groups[SUMMARY_METRICS].agg(["mean", "std"])
+        out.columns = [f"{metric}_{stat}" for metric, stat in out.columns]
+        out.insert(0, "num_seeds", groups["cv_seed"].nunique())
+        return out.reset_index()
+
+    def summarize(data: pd.DataFrame) -> Tuple[pd.DataFrame, pd.DataFrame]:
+        skill_means = data.groupby(
+            ["mode", "strategy", "cv_seed"], sort=False
+        )[SUMMARY_METRICS].mean().reset_index()
+        return (
+            aggregate(data, ["mode", "skill_name", "strategy"]),
+            aggregate(skill_means, ["mode", "strategy"]),
+        )
+
+    tables = dict(zip(("by_skill", "overall"), summarize(values)))
+    if REFERENCE_STRATEGY in set(values["strategy"]):
+        reference = values[values["strategy"] == REFERENCE_STRATEGY]
+        paired = values[["mode", "skill_name", "cv_seed"]].merge(
+            reference, on=["mode", "skill_name", "cv_seed"], how="left"
+        )
+        diff = values.copy()
+        diff[SUMMARY_METRICS] = (
+            values[SUMMARY_METRICS].to_numpy() - paired[SUMMARY_METRICS].to_numpy()
+        )
+        diff = diff[diff["strategy"] != REFERENCE_STRATEGY]
+        if not diff.empty:
+            tables.update(
+                zip(("difference_by_skill", "difference_overall"), summarize(diff))
+            )
+    return tables
 
 
 def compare_strategies_across_skills(
@@ -330,12 +412,14 @@ def compare_strategies_across_skills(
     output_dir: str = "outputs/results/cmp_strategies",
     save_user_logs: bool = True,
     mode: Optional[str] = None,
+    seeds: Optional[List[int]] = None,
+    jobs: int = 1,
 ) -> pd.DataFrame:
     """
-    Run compare_strategies for each of several skill configuration files and combine the
-    results into a single table. Each skill keeps its fold splits, model settings, and
-    thresholds fixed at its own config's values; the only thing shared across skills is
-    the set of strategies.
+    Compare question selection strategies for each of several skill configuration files,
+    swapping only question_selection.strategy. Each skill keeps its fold splits, model
+    settings, and thresholds fixed at its own config's values; only the set of strategies
+    (and the random seeds, if given) is shared across skills.
 
     Parameters
     ----------
@@ -349,36 +433,87 @@ def compare_strategies_across_skills(
         Whether to save a user-log CSV per skill-strategy pair
     mode : Optional[str]
         Execution mode applied to every skill, replacing the configured modes
+    seeds : Optional[List[int]]
+        Random seeds replacing cv.random_seed. Results are kept per seed and
+        summarized across seeds (default: the configured seed only)
+    jobs : int
+        Number of evaluations run in parallel. Results do not depend on it, but
+        computation times are only comparable with a single job
 
     Returns
     -------
     combined_df : pd.DataFrame
-        One row per skill-strategy pair
+        One row per skill, seed and strategy
     """
+    strategies = [SelectionStrategy(s).value for s in (strategies or ALL_STRATEGIES)]
+    if len(set(strategies)) != len(strategies):
+        raise ValueError("Strategies must be distinct.")
+    if seeds is not None and len(set(seeds)) != len(seeds):
+        raise ValueError("Seeds must be distinct.")
+    if jobs < 1:
+        raise ValueError(f"jobs must be >= 1: {jobs}")
+
     run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
-    combined_rows: List[pd.DataFrame] = []
-
-    for path in config_paths:
-        print(f"\n########## {path} ##########")
-        cfg = override_mode(load_config(path), mode)
-        df = compare_strategies(
-            cfg=cfg,
-            strategies=strategies,
-            output_dir=output_dir,
-            save_user_logs=save_user_logs,
-            run_id=run_id,
-        )
-        df = df.copy()
-        df["config_path"] = path
-        combined_rows.append(df)
-
-    combined_df = pd.concat(combined_rows, ignore_index=True) if combined_rows else pd.DataFrame()
-
     out_base = os.path.join(output_dir, run_id)
-    os.makedirs(out_base, exist_ok=True)
+
+    # Validate every configuration before starting a potentially long run.
+    base_cfgs = [(path, override_mode(load_config(path), mode)) for path in config_paths]
+    names: List[str] = []
+    for path, cfg in base_cfgs:
+        app = load_app_config(cfg)
+        cfg_mode = str(cfg.get("mode", "ssa")).lower()
+        if cfg_mode not in MODES:
+            raise ValueError(f"Unsupported mode in {path}: {cfg_mode}")
+        data = app.ssa_data if cfg_mode == "ssa" else app.dsa_data
+        if not os.path.exists(data.input_path):
+            raise ValueError(f"Input CSV path '{data.input_path}' does not exist.")
+        names.append(f"{cfg_mode}_{app.common_data.skill_name}_strategy_comparison")
+    if len(set(names)) != len(names):
+        raise ValueError(f"Each mode and skill_name must appear once: {names}")
+
+    tasks: List[Tuple[Dict[str, Any], str, bool, str]] = []
+    table_paths: List[str] = []
+    task_configs: List[str] = []
+    for seed in (seeds if seeds is not None else [None]):
+        seed_dir = "" if seed is None else f"seed{seed}"
+        directory = os.path.join(out_base, seed_dir)
+        for (path, base_cfg), name in zip(base_cfgs, names):
+            cfg = _with_seed(base_cfg, seed)
+            timestamped = bool((cfg.get("logging") or {}).get("timestamped", True))
+            log_run_dir = os.path.join(run_id, seed_dir) if timestamped else seed_dir
+            load_app_config(cfg)  # validate the seed
+            # The compared strategies are recorded in the comparison table.
+            save_run_config(cfg, directory, f"{name}_config.yaml")
+            for strategy in strategies:
+                tasks.append((cfg, strategy, save_user_logs, log_run_dir))
+                task_configs.append(path)
+                table_paths.append(os.path.join(directory, f"{name}.csv"))
+
+    # Save after every evaluation so that an interrupted run keeps finished results.
     out_path = os.path.join(out_base, "all_skills_strategy_comparison.csv")
-    combined_df.to_csv(out_path, index=False)
+    rows: Dict[int, Dict[str, Any]] = {}
+    combined_df = pd.DataFrame()
+    for done, (i, row) in enumerate(_run_tasks(tasks, jobs), start=1):
+        rows[i] = row
+        done_tasks = sorted(rows)
+        # IG columns exist only in some rows, so config_path is added last.
+        combined_df = pd.DataFrame([rows[k] for k in done_tasks]).assign(
+            config_path=[task_configs[k] for k in done_tasks]
+        )
+        combined_df.to_csv(out_path, index=False)
+        pd.DataFrame(
+            [rows[k] for k in done_tasks if table_paths[k] == table_paths[i]]
+        ).to_csv(table_paths[i], index=False)
+        print(f"[{done}/{len(tasks)}] finished: {row['mode']} {row['skill_name']} "
+              f"seed={row['cv_seed']} {row['strategy']}", flush=True)
+
     print(f"\nSaved combined comparison to: {out_path}")
+
+    if seeds is not None:
+        for name, table in summarize_seeds(combined_df).items():
+            path = os.path.join(out_base, f"seed_summary_{name}.csv")
+            table.to_csv(path, index=False)
+            print(f"Saved seed summary to: {path}")
 
     return combined_df
 
@@ -401,6 +536,14 @@ if __name__ == "__main__":
         "--mode", choices=MODES, default=None,
         help="Execution mode, overriding the config file",
     )
+    p.add_argument(
+        "--seeds", nargs="+", type=int, default=None,
+        help="Random seeds to run and summarize (default: the configured seed)",
+    )
+    p.add_argument(
+        "--jobs", type=int, default=1,
+        help="Number of parallel processes (use 1 to compare computation times)",
+    )
     p.add_argument("--outdir", default="outputs/results/cmp_strategies")
     p.add_argument("--no_user_logs", action="store_true")
     args = p.parse_args()
@@ -415,4 +558,6 @@ if __name__ == "__main__":
         output_dir=args.outdir,
         save_user_logs=(not args.no_user_logs),
         mode=args.mode,
+        seeds=args.seeds,
+        jobs=args.jobs,
     )
