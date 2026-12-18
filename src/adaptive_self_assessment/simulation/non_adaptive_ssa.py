@@ -1,4 +1,3 @@
-
 """Simulation module for SSA non-adaptive self-assessment.
 
 Copyright (c) 2026 Yuta Wakui
@@ -133,7 +132,7 @@ def run_non_adaptive_ssa_simulation(
             "num_answered_questions": len(ca_cols),
             "num_complemented_questions": 0,
             "complement_accuracy": None,
-            "answered_items": sorted(Ca.keys()),
+            "answered_items": list(ca_cols),
             "complemented_items": [],
             "response_time": float(time_log),
             "fit_time": fit_time,

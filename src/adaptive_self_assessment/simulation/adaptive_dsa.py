@@ -1,4 +1,3 @@
-
 """Simulation module for DSA adaptive self-assessment.
 
 Copyright (c) 2026 Yuta Wakui
