@@ -9,7 +9,7 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 import pandas as pd
 
@@ -18,8 +18,11 @@ def remove_rare_classes(
     train_df: pd.DataFrame,
     target_col: str,
     min_class_ratio: Optional[float],
-) -> Tuple[pd.DataFrame, Dict[str, int]]:
+) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Remove rows of rare overall score classes from one fold's training data.
+
+    The classes are judged in each fold's training data, so a class near the
+    threshold can be a target class in some folds and not in others.
 
     Parameters
     ----------
@@ -36,8 +39,10 @@ def remove_rare_classes(
     -------
     pd.DataFrame
         Retained training rows in their original order.
-    Dict[str, int]
-        Number of removed rows; empty if the step is disabled.
+    Dict[str, Any]
+        Training rows before removal and removed, the removed and retained
+        classes in ascending order and the number of retained classes; empty
+        if the step is disabled.
 
     Raises
     ------
@@ -47,11 +52,48 @@ def remove_rare_classes(
     if min_class_ratio is None:
         return train_df, {}
 
-    class_sizes = train_df[target_col].map(train_df[target_col].value_counts())
-    out = train_df[class_sizes / len(train_df) >= min_class_ratio].copy()
+    counts = train_df[target_col].value_counts()
+    retained = counts.index[counts / len(train_df) >= min_class_ratio]
+    out = train_df[train_df[target_col].isin(retained)].copy()
     if out.empty:
         raise ValueError("No training rows remain after removing rare classes.")
-    return out, {"num_train_removed": len(train_df) - len(out)}
+    return out, {
+        "num_train_before_removal": len(train_df),
+        "num_train_removed": len(train_df) - len(out),
+        "removed_classes": sorted(counts.index.difference(retained).tolist()),
+        "retained_classes": sorted(retained.tolist()),
+        "num_retained_classes": len(retained),
+    }
+
+
+def require_multiple_classes(train_df: pd.DataFrame, target_col: str, fold: int) -> None:
+    """Stop before model fitting if the overall score has fewer than two classes.
+
+    This applies after rare-class removal, and also when it is disabled. A
+    single class would make every prediction trivially correct, so the fold is
+    neither skipped nor predicted with a constant.
+
+    Parameters
+    ----------
+    train_df : pd.DataFrame
+        Training data of the current fold after preprocessing.
+    target_col : str
+        Overall score to predict.
+    fold : int
+        Fold number, reported in the error message.
+
+    Raises
+    ------
+    ValueError
+        If the training data contain fewer than two overall score classes.
+    """
+    classes = sorted(train_df[target_col].dropna().unique().tolist())
+    if len(classes) < 2:
+        raise ValueError(
+            f"Fold {fold}: the overall score '{target_col}' has fewer than two classes "
+            f"in the training data after preprocessing (classes: {classes}, "
+            f"training rows: {len(train_df)})."
+        )
 
 
 def mark_evaluated(

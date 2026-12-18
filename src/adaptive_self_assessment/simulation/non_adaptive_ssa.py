@@ -21,6 +21,7 @@ from adaptive_self_assessment.simulation.metrics import (
 from adaptive_self_assessment.simulation.preprocessing import (
     mark_evaluated,
     remove_rare_classes,
+    require_multiple_classes,
 )
 
 
@@ -83,6 +84,7 @@ def run_non_adaptive_ssa_simulation(
     train_df, preprocessing_stats = remove_rare_classes(
         train_df, ra_col, min_class_ratio
     )
+    require_multiple_classes(train_df, ra_col, fold)
 
     overall_model_type = app.overall_model.type
     cv_seed = int(app.cv.random_seed)

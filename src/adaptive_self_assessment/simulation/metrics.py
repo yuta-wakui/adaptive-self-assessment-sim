@@ -76,6 +76,40 @@ def complement_accuracy(complemented_items: Sequence[ComplementedItem]) -> Tuple
 # Metrics summarization
 # ----------------------------
 
+_BOOLEAN_STRINGS = {"true": True, "false": False}
+
+def boolean_column(logs_df: pd.DataFrame, col: str) -> pd.Series:
+    """Return a logged flag as booleans without implicit truthiness.
+
+    Accepted values are booleans, the integers 0 and 1, and the strings "True"
+    and "False" in any case, as written to and read back from CSV files. A
+    plain ``astype(bool)`` would treat the string "False" as True.
+
+    Raises
+    ------
+    ValueError
+        If the column contains missing or other values.
+    """
+    def convert(value: Any) -> Optional[bool]:
+        if isinstance(value, (bool, np.bool_)):
+            return bool(value)
+        if isinstance(value, (int, float, np.integer, np.floating)) and value in (0, 1):
+            return bool(value)
+        if isinstance(value, str):
+            return _BOOLEAN_STRINGS.get(value.strip().lower())
+        return None
+
+    values = logs_df[col]
+    if values.dtype == bool:
+        return values
+    converted = values.map(convert)
+    invalid = values[converted.isna()]
+    if not invalid.empty:
+        raise ValueError(
+            f"{col} must contain True/False values: {sorted(set(map(repr, invalid)))[:5]}"
+        )
+    return converted.astype(bool)
+
 def select_evaluated(logs_df: pd.DataFrame) -> pd.DataFrame:
     """Return the logs of respondents included in the metrics.
 
@@ -84,7 +118,7 @@ def select_evaluated(logs_df: pd.DataFrame) -> pd.DataFrame:
     """
     if logs_df is None or "is_evaluated" not in logs_df.columns:
         return logs_df
-    return logs_df[logs_df["is_evaluated"].astype(bool)]
+    return logs_df[boolean_column(logs_df, "is_evaluated")]
 
 def _pooled_complement_accuracy(num_correct: int, num_complemented: int) -> Optional[float]:
     """Return the accuracy over all imputed responses, or None without imputation."""
@@ -128,6 +162,11 @@ def summarize_prediction_metrics(
 ) -> Dict[str, Any]:
     """
     Summarize prediction performance metrics from logs DataFrame.
+
+    Only evaluated respondents are used (see select_evaluated). Macro F1 averages
+    over the classes present in the true or predicted labels of the respondents
+    it is computed on, so the classes of the confident subset can differ from
+    those of all evaluated respondents.
     Parameters:
     -----------
         logs_df: pd.DataFrame
@@ -162,7 +201,7 @@ def summarize_prediction_metrics(
     accuracy_all = float(accuracy_score(y_true, y_pred))
     f1_macro_all = float(f1_score(y_true, y_pred, average="macro"))
 
-    confident_df = logs_df[logs_df["is_confident"].astype(bool)]
+    confident_df = logs_df[boolean_column(logs_df, "is_confident")]
     if not confident_df.empty:
         y_true_c = confident_df["actual_ra"].astype(int)
         y_pred_c = confident_df["predicted_ra"].astype(int)
@@ -189,6 +228,10 @@ def summarize_log_stats(
 ) -> Dict[str, Any]:
     """
     Summarize log/statistics metrics from logs DataFrame.
+
+    Question counts, the reduction rate and imputation accuracy use evaluated
+    respondents only. Computation times use every test respondent, since they
+    measure the computation actually performed (see summarize_times).
     Parameters:
     -----------
         logs_df: pd.DataFrame
@@ -315,7 +358,8 @@ def summarize_ig_diagnostics(logs_df: pd.DataFrame) -> Dict[str, Any]:
     """Aggregate per-respondent IG diagnostics in bits.
 
     Rates and means are pooled using their original counts, rather than
-    averaging respondent-level rates. Non-IG logs return an empty dictionary.
+    averaging respondent-level rates. Only evaluated respondents are used, as
+    for the other metrics. Non-IG logs return an empty dictionary.
 
     Parameters
     ----------

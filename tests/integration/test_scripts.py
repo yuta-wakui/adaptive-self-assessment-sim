@@ -77,6 +77,20 @@ def test_mode_option_is_applied_and_recorded(script, cfg, tmp_path):
     # The saved config sits next to the tables it produced.
     tables = list(saved[0].parent.glob("*.csv"))
     assert tables
+
+    # Pooled imputation accuracy, evaluated respondents and computation times
+    # reach the final results.
+    summary_columns = set().union(*(
+        pd.read_csv(t).columns for t in tables if "fold_results" not in t.name
+    ))
+    required = {
+        "num_complemented_total", "num_complemented_correct",
+        "pooled_complement_accuracy", "num_test_evaluated", "num_test_excluded",
+        "avg_response_time", "fit_time_per_fold",
+    }
+    if script != "run_non_adaptive_sim":
+        required.add("selection_preparation_time")
+    assert required <= summary_columns
     assert any((pd.read_csv(t).get("mode") == "ssa").all() for t in tables
                if "mode" in pd.read_csv(t).columns)
 

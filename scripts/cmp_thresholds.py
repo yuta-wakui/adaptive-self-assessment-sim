@@ -7,6 +7,7 @@ Licensed under the MIT License.
 import argparse
 import os
 from datetime import datetime
+from numbers import Real
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -52,7 +53,7 @@ def _validate_grid(values: Any, name: str) -> List[float]:
     """Validate a nonempty grid of distinct confidence thresholds."""
     if not isinstance(values, list) or not values:
         raise ValueError(f"thresholds.{name} must be a nonempty list.")
-    if any(isinstance(value, bool) for value in values):
+    if any(isinstance(value, bool) or not isinstance(value, Real) for value in values):
         raise ValueError(f"thresholds.{name} must contain numeric thresholds.")
     result = [float(value) for value in values]
     if any(not 0.0 <= value <= 1.0 for value in result):

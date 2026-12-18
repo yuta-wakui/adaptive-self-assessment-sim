@@ -60,8 +60,8 @@ def evaluate_strategy(
     Cross-validate one question selection strategy for a single skill configuration.
     Fold splits depend only on the data and the cfg's CV settings, so every strategy
     evaluated with the same cfg shares identical splits.
-    K-Fold uses fold means; LOO pools respondent predictions. IG diagnostics
-    are pooled for both CV methods.
+    Metrics and IG diagnostics pool the respondents of all folds, for both
+    k-fold and LOO.
 
     Parameters
     ----------

@@ -285,3 +285,30 @@ def test_ig_selection_uses_only_available_values(
             for item, value in known.items():
                 expected = int(user[item]) if item in answered else imputed[item]
                 assert value == expected
+
+
+@pytest.mark.parametrize("mode", list(MODES))
+def test_every_strategy_evaluates_the_same_respondents(mode, base_cfg, splits):
+    """The evaluated respondents depend on the fold, not on the strategy."""
+    from adaptive_self_assessment.simulation import (
+        run_non_adaptive_dsa_simulation, run_non_adaptive_ssa_simulation,
+    )
+    cfg = copy.deepcopy(base_cfg)
+    # The sample DSA data contain one overall score class with two respondents.
+    cfg["data"]["common"]["min_class_ratio"] = 0.12
+    train_df, test_df = splits[mode]
+    flags = {}
+    for strategy in ALL_STRATEGIES:
+        cfg["question_selection"]["strategy"] = strategy.value
+        _, logs = MODES[mode][0](train_df=train_df, test_df=test_df, cfg=cfg, fold=0)
+        flags[strategy.value] = logs.set_index("user_id")["is_evaluated"]
+    baseline = (run_non_adaptive_ssa_simulation if mode == "ssa"
+                else run_non_adaptive_dsa_simulation)
+    _, logs = baseline(train_df=train_df, test_df=test_df, cfg=cfg, fold=0)
+    flags["all_items"] = logs.set_index("user_id")["is_evaluated"]
+
+    reference = flags["random"]
+    for name, evaluated in flags.items():
+        pd.testing.assert_series_equal(evaluated, reference, check_names=False, obj=name)
+    if mode == "dsa":
+        assert not reference.all()

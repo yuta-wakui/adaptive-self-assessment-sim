@@ -166,12 +166,54 @@ def _require_number(value: Any, name: str) -> float:
         raise ValueError(f"{name} must be a number: {value!r}")
     return float(value)
 
+def _optional(section: Dict[str, Any], key: str, default: Any, kind: type, name: str) -> Any:
+    """Return a setting, or its default only if it is omitted or null.
+
+    Other values of the wrong type, such as False, 0 or "" for a mapping, are
+    rejected instead of being replaced by the default.
+    """
+    value = section.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, kind) or (kind is not bool and isinstance(value, bool)):
+        type_name = {bool: "boolean", str: "string"}.get(kind, kind.__name__)
+        raise ValueError(f"{name}.{key} must be a {type_name}: {value!r}")
+    return value
+
 def _load_column_list(section: Dict[str, Any], key: str, name: str) -> List[str]:
-    """Return a list of column names, rejecting scalar values."""
-    values = section.get(key) or []
-    if not isinstance(values, list):
-        raise ValueError(f"{name}.{key} must be a list.")
-    return [str(x) for x in values]
+    """Return a list of column names, rejecting scalars and non-string names."""
+    values = _optional(section, key, [], list, name)
+    invalid = [x for x in values if not isinstance(x, str)]
+    if invalid:
+        raise ValueError(f"{name}.{key} must contain strings only: {invalid!r}")
+    return list(values)
+
+def _load_param_grid(sub: Dict[str, Any], name: str) -> None:
+    """Validate a model parameter grid, mapping model types to parameter values."""
+    grid = _optional(sub, "param_grid", {}, dict, name)
+    for model_type, values in grid.items():
+        values = _optional(grid, model_type, {}, dict, f"{name}.param_grid")
+        for param, candidates in values.items():
+            if isinstance(candidates, list) and not candidates:
+                raise ValueError(
+                    f"{name}.param_grid.{model_type}.{param} must not be an empty list."
+                )
+
+# Output settings read by the scripts; omitted or null values use the defaults.
+OUTPUT_SETTING_TYPES: Dict[str, Dict[str, type]] = {
+    "logging": {"save_logs": bool, "log_dir": str, "timestamped": bool},
+    "results": {
+        "save_csv": bool, "output_dir": str, "timestamped": bool,
+        "filename_suffix": str, "save_fold_results": bool,
+    },
+}
+
+def validate_output_settings(cfg: Dict[str, Any]) -> None:
+    """Reject output settings of the wrong type, such as the string "false"."""
+    for section, types in OUTPUT_SETTING_TYPES.items():
+        node = cfg.get(section) or {}
+        for key, kind in types.items():
+            _optional(node, key, None, kind, section)
 
 def _load_min_class_ratio(common: Dict[str, Any]) -> Optional[float]:
     """Return the minimum class proportion, or None if it is not configured."""
@@ -250,14 +292,11 @@ def load_thresholds(cfg: Dict[str, Any]) -> Thresholds:
 
 def load_cv_config(cfg: Dict[str, Any]) -> CVConfig:
     cv = cfg.get("cv", {}) or {}
-    method = str(cv.get("method", "kfold")).strip().lower()
-    strat = cv.get("stratified", True)
-    if not isinstance(strat, bool):
-        raise ValueError("cv.stratified must be a boolean.")
+    method = _optional(cv, "method", "kfold", str, "cv").strip().lower()
     out = CVConfig(
         method=method,
         folds=_require_integer(cv.get("folds", 5), "cv.folds"),
-        stratified=strat,
+        stratified=_optional(cv, "stratified", True, bool, "cv"),
         random_seed=_require_integer(cv.get("random_seed", 42), "cv.random_seed"),
     )
     validate_cv_config(out)
@@ -273,33 +312,30 @@ def load_model_config(cfg: Dict[str, Any], kind: str) -> ModelConfig:
 
     model = cfg.get("model", {}) or {}
     sub = model.get(kind, {}) or {}
-    model_type = str(sub.get("type", "logistic_regression"))
+    model_type = _optional(sub, "type", "logistic_regression", str, f"model.{kind}")
     if model_type not in SUPPORTED_MODEL_TYPES:
         raise ValueError(
             f"model.{kind}.type must be one of {list(SUPPORTED_MODEL_TYPES)}: {model_type}"
         )
-    params = sub.get("params", {}) or {}
-    if not isinstance(params, dict):
-        raise ValueError(f"model.{kind}.params must be a dict.")
+    params = _optional(sub, "params", {}, dict, f"model.{kind}")
+    _load_param_grid(sub, f"model.{kind}")
     return ModelConfig(type=model_type, params=params)
 
 def load_common_data_config(cfg: Dict[str, Any]) -> CommonDataConfig:
     common = (cfg.get("data", {}) or {}).get("common", {}) or {}
-    ignore = common.get("ignore_items", []) or []
-    if not isinstance(ignore, list):
-        raise ValueError("data.common.ignore_items must be a list.")
+    name = "data.common"
     return CommonDataConfig(
-        skill_name=str(common.get("skill_name", "unknown_skill")),
-        id_col=str(common.get("id_col", "ID")),
-        ignore_items=[str(x) for x in ignore],
+        skill_name=_optional(common, "skill_name", "unknown_skill", str, name),
+        id_col=_optional(common, "id_col", "ID", str, name),
+        ignore_items=_load_column_list(common, "ignore_items", name),
         min_class_ratio=_load_min_class_ratio(common),
     )
 
 def load_ssa_data_config(cfg: Dict[str, Any]) -> SSADataConfig:
     ssa = (cfg.get("data", {}) or {}).get("ssa", {}) or {}
     out = SSADataConfig(
-        input_path=str(ssa.get("input_path", "")),
-        overall_col=str(ssa.get("overall_col", "")),
+        input_path=_optional(ssa, "input_path", "", str, "data.ssa"),
+        overall_col=_optional(ssa, "overall_col", "", str, "data.ssa"),
         item_cols=_load_column_list(ssa, "item_cols", "data.ssa"),
     )
     validate_ssa_config(out)
@@ -308,10 +344,10 @@ def load_ssa_data_config(cfg: Dict[str, Any]) -> SSADataConfig:
 def load_dsa_data_config(cfg: Dict[str, Any]) -> DSADataConfig:
     dsa = (cfg.get("data", {}) or {}).get("dsa", {}) or {}
     out = DSADataConfig(
-        input_path=str(dsa.get("input_path", "")),
-        past_overall_col=str(dsa.get("past_overall_col", "")),
+        input_path=_optional(dsa, "input_path", "", str, "data.dsa"),
+        past_overall_col=_optional(dsa, "past_overall_col", "", str, "data.dsa"),
         past_item_cols=_load_column_list(dsa, "past_item_cols", "data.dsa"),
-        current_overall_col=str(dsa.get("current_overall_col", "")),
+        current_overall_col=_optional(dsa, "current_overall_col", "", str, "data.dsa"),
         current_item_cols=_load_column_list(dsa, "current_item_cols", "data.dsa"),
     )
     validate_dsa_config(out)
@@ -405,6 +441,7 @@ def load_app_config(cfg: Dict[str, Any]) -> AppConfig:
         If the configuration contains unknown keys or invalid values.
     """
     validate_config_keys(cfg)
+    validate_output_settings(cfg)
     app = AppConfig(
         thresholds=load_thresholds(cfg),
         cv=load_cv_config(cfg),

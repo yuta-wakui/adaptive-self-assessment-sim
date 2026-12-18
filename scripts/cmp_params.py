@@ -62,9 +62,8 @@ def compare_params(
 ) -> pd.DataFrame:
     """Compare item and overall model parameter combinations.
 
-    Question selection and IG model settings remain fixed. K-Fold uses
-    fold means; LOO pools respondent predictions. IG diagnostics are pooled
-    across respondents for either CV method.
+    Question selection and IG model settings remain fixed. Metrics and IG
+    diagnostics pool the respondents of all folds, for both k-fold and LOO.
 
     Parameters
     ----------

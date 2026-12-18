@@ -11,6 +11,8 @@ import pandas as pd
 import pytest
 import yaml
 
+from adaptive_self_assessment.components import predictor
+from adaptive_self_assessment.components.selector import SelectionStrategy
 from adaptive_self_assessment.simulation import (
     adaptive_dsa, adaptive_ssa, non_adaptive_dsa, non_adaptive_ssa,
 )
@@ -21,6 +23,7 @@ from adaptive_self_assessment.simulation.metrics import (
 from adaptive_self_assessment.simulation.preprocessing import (
     mark_evaluated,
     remove_rare_classes,
+    require_multiple_classes,
 )
 
 SIMULATIONS = {
@@ -47,8 +50,21 @@ def test_only_classes_below_the_ratio_are_removed(df, ratio, n_kept):
     before = df.copy()
     out, stats = remove_rare_classes(df, "y", ratio)
     assert list(out.index) == list(range(100, 100 + n_kept))
-    assert stats == {"num_train_removed": 10 - n_kept}
+    assert stats["num_train_removed"] == 10 - n_kept
+    assert stats["num_train_before_removal"] == 10
     pd.testing.assert_frame_equal(df, before)
+
+
+def test_removed_and_retained_classes_are_recorded():
+    df = pd.DataFrame({"y": [3] * 6 + [1] * 3 + [2]})
+    _, stats = remove_rare_classes(df, "y", 0.2)
+    assert stats == {
+        "num_train_before_removal": 10,
+        "num_train_removed": 1,
+        "removed_classes": [2],
+        "retained_classes": [1, 3],
+        "num_retained_classes": 2,
+    }
 
 
 def test_class_at_exactly_the_default_ratio_is_kept():
@@ -140,3 +156,58 @@ def test_rare_past_class_is_kept_in_dsa():
     rare = train[data["current_overall_col"]].map(shares) < 0.025
     assert not rare[row]
     assert result["num_train_removed"] == rare.sum()
+
+
+def _single_class_fold(mode, ratio):
+    cfg = yaml.safe_load(Path("configs/config.yaml").read_text(encoding="utf-8"))
+    cfg["mode"] = mode
+    data = cfg["data"][mode]
+    target = data["overall_col" if mode == "ssa" else "current_overall_col"]
+    df = pd.read_csv(data["input_path"])
+    majority = df[target].value_counts().idxmax()
+    train = df[df[target] == majority].head(20)
+    if ratio is not None:
+        # One respondent of another class falls below the ratio and is removed.
+        train = pd.concat([train, df[df[target] != majority].head(1)])
+    cfg["data"]["common"]["min_class_ratio"] = ratio
+    return cfg, train, df.tail(10), majority
+
+
+SINGLE_CLASS_RUNS = [
+    (mode, module, name, strategy)
+    for mode, sims in SIMULATIONS.items()
+    for module, name in sims
+    for strategy in (
+        [s.value for s in SelectionStrategy] if name.startswith("run_") and "non_adaptive" not in name
+        else ["random"]
+    )
+]
+
+
+@pytest.mark.parametrize("model_type", ["logistic_regression", "random_forest"])
+@pytest.mark.parametrize("ratio", [0.1, None])
+@pytest.mark.parametrize("mode, module, name, strategy", SINGLE_CLASS_RUNS)
+def test_a_single_overall_class_stops_before_model_fitting(
+    mode, module, name, strategy, ratio, model_type, monkeypatch
+):
+    cfg, train, test, majority = _single_class_fold(mode, ratio)
+    cfg["question_selection"]["strategy"] = strategy
+    cfg["model"]["overall_model"]["type"] = model_type
+
+    def no_fitting(*args, **kwargs):
+        raise AssertionError("a model was prepared")
+    monkeypatch.setattr(predictor, "_build_model", no_fitting)
+    if hasattr(module, "prepare_selection"):
+        monkeypatch.setattr(module, "prepare_selection", no_fitting)
+
+    message = (rf"Fold 3: .* fewer than two classes .* \(classes: \[{majority}\], "
+               rf"training rows: 20\)")
+    with pytest.raises(ValueError, match=message):
+        getattr(module, name)(train, test, cfg, fold=3)
+
+
+def test_two_overall_classes_are_enough():
+    df = pd.DataFrame({"y": [1, 1, 2]})
+    require_multiple_classes(df, "y", fold=0)
+    with pytest.raises(ValueError, match=r"Fold 2: .*classes: \[1\], training rows: 2"):
+        require_multiple_classes(df.head(2), "y", fold=2)

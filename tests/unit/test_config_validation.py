@@ -133,6 +133,58 @@ def test_invalid_values_are_rejected(cfg, path, value, message):
 
 
 @pytest.mark.parametrize("path, value", [
+    # Falsy values of the wrong type must not fall back to the defaults.
+    ("model.item_model.params", False),
+    ("model.item_model.params", 0),
+    ("model.item_model.params", ""),
+    ("model.item_model.params", []),
+    ("model.item_model.param_grid.logistic_regression", False),
+    ("model.item_model.param_grid.logistic_regression", {"C": []}),
+    ("model.item_model.type", 1),
+    ("data.common.ignore_items", False),
+    ("data.common.ignore_items", ""),
+    ("data.common.ignore_items", [None]),
+    ("data.ssa.item_cols", 0),
+    ("data.ssa.item_cols", ["q1", 2]),
+    ("data.dsa.current_item_cols", [None, "q2"]),
+    # Column names must not be converted to strings such as "None" or "1".
+    ("data.common.id_col", 1),
+    ("data.common.skill_name", False),
+    ("data.ssa.overall_col", 0),
+    ("data.ssa.input_path", ["a.csv"]),
+    ("data.dsa.past_overall_col", 1),
+    ("data.dsa.current_overall_col", True),
+    ("cv.method", 1),
+    ("cv.stratified", "false"),
+    ("logging.save_logs", "false"),
+    ("logging.timestamped", 0),
+    ("logging.log_dir", 1),
+    ("results.save_csv", "no"),
+    ("results.save_fold_results", 1),
+    ("results.output_dir", False),
+    ("results.filename_suffix", 1),
+])
+def test_values_of_the_wrong_type_are_rejected(cfg, path, value):
+    with pytest.raises(ValueError, match="must"):
+        load_app_config(_set(cfg, path, value))
+
+
+@pytest.mark.parametrize("path, attribute, expected", [
+    ("model.item_model.params", lambda app: app.item_model.params, {}),
+    ("data.common.ignore_items", lambda app: app.common_data.ignore_items, []),
+    ("data.common.id_col", lambda app: app.common_data.id_col, "ID"),
+    ("cv.stratified", lambda app: app.cv.stratified, True),
+])
+def test_null_values_use_the_defaults(cfg, path, attribute, expected):
+    assert attribute(load_app_config(_set(cfg, path, None))) == expected
+
+
+def test_null_required_columns_are_reported_as_missing(cfg):
+    with pytest.raises(ValueError, match="overall_col must be provided"):
+        load_app_config(_set(cfg, "data.ssa.overall_col", None))
+
+
+@pytest.mark.parametrize("path, value", [
     ("data.ssa.item_cols", ["q1", "q1"]),               # duplicated item
     ("data.ssa.item_cols", ["q1", "y"]),                # ground truth as an item
     ("data.ssa.item_cols", ["q1", "id"]),               # identifier as an item

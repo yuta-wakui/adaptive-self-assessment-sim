@@ -181,6 +181,46 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
     )
 
 
+def validate_condition(experiment: Experiment, cfg: Dict[str, Any]) -> None:
+    """Require a run configuration to share the experiment's data and splits.
+
+    Conditions compared on one experiment may differ in the question selection
+    strategy, thresholds and models, but not in the mode, the data, the columns,
+    the rare-class rule or the CV settings, which define the folds and the
+    evaluated respondents.
+
+    Raises
+    ------
+    ValueError
+        If any of these settings differs from those of the experiment.
+    """
+    mode = str(cfg.get("mode", "")).lower()
+    if mode != experiment.mode:
+        raise ValueError(
+            f"The configuration mode '{mode}' differs from the experiment mode "
+            f"'{experiment.mode}'."
+        )
+    app, base = load_app_config(cfg), experiment.app
+    data = "ssa_data" if mode == "ssa" else "dsa_data"
+    checks = {
+        f"data.{mode}": (getattr(app, data), getattr(base, data)),
+        "data.common.id_col": (app.common_data.id_col, base.common_data.id_col),
+        "data.common.ignore_items": (
+            app.common_data.ignore_items, base.common_data.ignore_items
+        ),
+        "data.common.min_class_ratio": (
+            app.common_data.min_class_ratio, base.common_data.min_class_ratio
+        ),
+        "cv": (app.cv, base.cv),
+    }
+    differing = [name for name, (run, fixed) in checks.items() if run != fixed]
+    if differing:
+        raise ValueError(
+            f"The configuration differs from the experiment in {differing}; "
+            "load a new experiment for different data or CV settings."
+        )
+
+
 def run_cross_validation(
     experiment: Experiment,
     cfg: Dict[str, Any],
@@ -205,7 +245,13 @@ def run_cross_validation(
     -------
     CVResult
         Fold results and respondent logs.
+
+    Raises
+    ------
+    ValueError
+        If cfg does not share the experiment's data and CV settings.
     """
+    validate_condition(experiment, cfg)
     if experiment.mode == "ssa":
         simulate = run_ssa_simulation if adaptive else run_non_adaptive_ssa_simulation
     else:

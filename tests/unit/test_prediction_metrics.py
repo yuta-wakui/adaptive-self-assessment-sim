@@ -52,3 +52,54 @@ def test_confident_accuracy_uses_confident_predictions_only():
     metrics = summarize_prediction_metrics(logs)
     assert metrics["accuracy_over_threshold"] == 1.0
     assert metrics["accuracy_all"] == pytest.approx(1 / 3)
+
+
+def _flag_logs(is_confident, is_evaluated):
+    return pd.DataFrame({
+        "actual_ra": [1, 2, 2, 3],
+        "predicted_ra": [1, 2, 1, 3],
+        "is_confident": is_confident,
+        "is_evaluated": is_evaluated,
+    })
+
+
+@pytest.mark.parametrize("is_confident, is_evaluated", [
+    ([True, False, True, False], [True, True, True, False]),
+    (["True", "False", "True", "False"], ["True", "True", "True", "False"]),
+    (["true", "FALSE", " True ", "false"], ["TRUE", "true", "True", "False"]),
+    ([1, 0, 1, 0], [1, 1, 1, 0]),
+    ([1.0, 0.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]),
+])
+def test_flags_are_read_without_implicit_truthiness(is_confident, is_evaluated):
+    metrics = summarize_prediction_metrics(_flag_logs(is_confident, is_evaluated))
+    # Evaluated: rows 0-2; confident among them: rows 0 and 2.
+    assert metrics["accuracy_all"] == pytest.approx(2 / 3)
+    assert metrics["coverage_over_threshold"] == pytest.approx(2 / 3)
+    assert metrics["accuracy_over_threshold"] == pytest.approx(1 / 2)
+
+
+@pytest.mark.parametrize("column, values", [
+    ("is_confident", [True, None, True, False]),
+    ("is_confident", ["True", "maybe", "True", "False"]),
+    ("is_evaluated", [True, True, float("nan"), True]),
+    ("is_evaluated", [1, 2, 1, 1]),
+    ("is_evaluated", ["yes", "no", "yes", "yes"]),
+])
+def test_invalid_flags_are_rejected(column, values):
+    logs = _flag_logs([True] * 4, [True] * 4).assign(**{column: values})
+    with pytest.raises(ValueError, match=f"{column} must contain True/False"):
+        summarize_prediction_metrics(logs)
+
+
+def test_flags_survive_a_csv_round_trip(tmp_path):
+    logs = _flag_logs([True, False, True, False], [True, True, True, False])
+    path = tmp_path / "logs.csv"
+    logs.to_csv(path, index=False)
+    expected = summarize_prediction_metrics(logs)
+    assert summarize_prediction_metrics(pd.read_csv(path)) == expected
+    # Missing values make pandas read the flags as strings.
+    logs.assign(note=[None, "x", None, None]).astype({"is_confident": object}).to_csv(
+        path, index=False
+    )
+    text = pd.read_csv(path, dtype={"is_confident": str})
+    assert summarize_prediction_metrics(text) == expected

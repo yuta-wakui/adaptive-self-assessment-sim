@@ -4,6 +4,7 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
+import copy
 import importlib.util
 from pathlib import Path
 
@@ -84,6 +85,93 @@ def test_metrics_pool_the_respondents_of_all_folds(cfg, tmp_path, method):
     assert metrics["avg_answered_questions"] == pytest.approx(
         logs["num_answered_questions"].mean()
     )
+
+
+def test_metrics_pool_folds_with_different_numbers_of_evaluated_respondents(cfg, tmp_path):
+    # The sample DSA data contain one overall score class with two respondents.
+    cfg["mode"] = "dsa"
+    cfg["data"]["dsa"]["input_path"] = str(ROOT / cfg["data"]["dsa"]["input_path"])
+    cfg["data"]["common"]["min_class_ratio"] = 0.12
+    cfg["cv"]["folds"] = 3
+    experiment = load_experiment(cfg)
+    result = run_cross_validation(experiment, cfg)
+    metrics = summarize_metrics(experiment, result)
+
+    evaluated = select_evaluated(result.logs)
+    per_fold = evaluated.groupby("fold").size()
+    assert per_fold.nunique() > 1
+    assert result.folds["num_test_evaluated"].tolist() == per_fold.tolist()
+    assert metrics["accuracy_all"] == pytest.approx(evaluated["correct"].mean())
+    assert metrics["f1_macro_all"] == pytest.approx(
+        f1_score(evaluated["actual_ra"], evaluated["predicted_ra"], average="macro")
+    )
+    answered = evaluated["num_answered_questions"].mean()
+    assert metrics["avg_reduction_rate"] == pytest.approx(1 - answered / experiment.num_items)
+
+
+def test_loo_macro_f1_is_not_the_mean_of_single_respondent_folds(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 20)
+    cfg["cv"].update(method="loo", stratified=False)
+    experiment = load_experiment(cfg)
+    result = run_cross_validation(experiment, cfg)
+    metrics = summarize_metrics(experiment, result)
+
+    logs = select_evaluated(result.logs)
+    # A single respondent per fold makes each fold's macro F1 its accuracy.
+    assert result.folds["f1_macro_all"].tolist() == result.folds["accuracy_all"].tolist()
+    assert metrics["f1_macro_all"] == pytest.approx(
+        f1_score(logs["actual_ra"], logs["predicted_ra"], average="macro")
+    )
+    assert metrics["f1_macro_all"] != pytest.approx(metrics["accuracy_all"])
+
+
+def test_metrics_without_confident_predictions(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 20)
+    experiment = load_experiment(cfg)
+    result = run_cross_validation(experiment, cfg, adaptive=False)
+    result.logs["is_confident"] = False
+    metrics = summarize_metrics(experiment, result)
+    assert metrics["coverage_over_threshold"] == 0.0
+    assert metrics["accuracy_over_threshold"] is None
+    assert metrics["f1_macro_over_threshold"] is None
+    assert metrics["accuracy_all"] == pytest.approx(result.logs["correct"].mean())
+
+
+@pytest.mark.parametrize("path, value", [
+    ("mode", "dsa"),
+    ("data.ssa.input_path", "other.csv"),
+    ("data.ssa.overall_col", "other"),
+    ("data.ssa.item_cols", ["q1"]),
+    ("data.common.id_col", "other"),
+    ("data.common.ignore_items", []),
+    ("data.common.min_class_ratio", 0.1),
+    ("cv.method", "loo"),
+    ("cv.folds", 3),
+    ("cv.stratified", False),
+    ("cv.random_seed", 7),
+])
+def test_condition_must_share_the_experiment_data_and_splits(cfg, path, value):
+    experiment = load_experiment(cfg)
+    changed = copy.deepcopy(cfg)
+    *parents, last = path.split(".")
+    node = changed
+    for key in parents:
+        node = node[key]
+    node[last] = value
+    with pytest.raises(ValueError, match="differs from the experiment"):
+        run_cross_validation(experiment, changed)
+
+
+def test_strategy_threshold_and_model_may_change_within_an_experiment(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 20)
+    experiment = load_experiment(cfg)
+    changed = copy.deepcopy(cfg)
+    changed["question_selection"]["strategy"] = "rubric_based_mrmr"
+    changed["thresholds"].update(RC=0.7, RI=0.5)
+    changed["model"]["overall_model"].update(type="random_forest", params={"n_estimators": 5})
+    result = run_cross_validation(experiment, changed)
+    assert len(result.logs) == 20
+    assert (result.logs["selector_strategy"] == "rubric_based_mrmr").all()
 
 
 def test_strategy_comparison_supports_loo(cfg, tmp_path):
