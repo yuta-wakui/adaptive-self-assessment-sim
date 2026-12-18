@@ -1,9 +1,10 @@
 """Fold-level handling of rare overall score classes.
 
-Classes that are too rare to be learned are outside the target classes. They are
-identified from the training data of each fold and removed from it. Test
-respondents in those classes are simulated and logged, but excluded from the
-metrics.
+Classes below the configured minimum class proportion are excluded
+from the target classes. They are identified using only the training
+data of each fold and removed from it. Test respondents in excluded
+classes are simulated and logged but are not included in the
+evaluation metrics.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
@@ -69,9 +70,10 @@ def remove_rare_classes(
 def require_multiple_classes(train_df: pd.DataFrame, target_col: str, fold: int) -> None:
     """Stop before model fitting if the overall score has fewer than two classes.
 
-    This applies after rare-class removal, and also when it is disabled. A
-    single class would make every prediction trivially correct, so the fold is
-    neither skipped nor predicted with a constant.
+    This applies after rare-class removal, and also when it is disabled.
+    Training data with a single overall score class do not support a
+    meaningful multiclass classification experiment. Such folds are
+    neither skipped nor handled using constant predictions.
 
     Parameters
     ----------
