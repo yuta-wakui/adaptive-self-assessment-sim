@@ -9,9 +9,6 @@ data:
       - "reflection_length"
       - "past_reflection_length"
       - "current_reflection_length"
-    # Optional: drop overall score classes below this share of each fold's training
-    # data. Test respondents in those classes are excluded from the metrics.
-    # min_class_ratio: 0.025
 
   ssa:
     input_path: "data/sample/ssa/ssa_data_sample.csv"
