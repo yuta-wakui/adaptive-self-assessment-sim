@@ -80,7 +80,7 @@ def test_run_non_adaptive_ssa_simulation(ssa_path, cfg_path):
         "f1_macro_over_threshold","f1_macro_all",
         "coverage_over_threshold","total_questions",
         "avg_answered_questions","avg_complemented_questions",
-        "avg_complement_accuracy",
+        "pooled_complement_accuracy",
         "reduction_rate",
         "avg_response_time","max_response_time","min_response_time",
     }
@@ -91,7 +91,7 @@ def test_run_non_adaptive_ssa_simulation(ssa_path, cfg_path):
     # non-adaptive specific assertions
     assert float(sim_results["reduction_rate"]) == 0.0
     assert float(sim_results["avg_complemented_questions"]) == 0.0
-    assert sim_results["avg_complement_accuracy"] is None
+    assert sim_results["pooled_complement_accuracy"] is None
     assert all(logs_df["num_complemented_questions"] == 0)
     assert all(logs_df["num_answered_questions"] == logs_df["total_questions"])
 
@@ -137,7 +137,7 @@ def test_run_non_adaptive_dsa_simulation(dsa_path, cfg_path):
         "f1_macro_over_threshold","f1_macro_all",
         "coverage_over_threshold","total_questions",
         "avg_answered_questions","avg_complemented_questions",
-        "avg_complement_accuracy",
+        "pooled_complement_accuracy",
         "reduction_rate",
         "avg_response_time","max_response_time","min_response_time",
     }
@@ -148,7 +148,7 @@ def test_run_non_adaptive_dsa_simulation(dsa_path, cfg_path):
     # non-adaptive specific assertions
     assert float(sim_results["reduction_rate"]) == 0.0
     assert float(sim_results["avg_complemented_questions"]) == 0.0
-    assert sim_results["avg_complement_accuracy"] is None
+    assert sim_results["pooled_complement_accuracy"] is None
     assert all(logs_df["num_complemented_questions"] == 0)
     assert all(logs_df["num_answered_questions"] == logs_df["total_questions"])
 

@@ -80,6 +80,7 @@ def test_metrics_pool_the_respondents_of_all_folds(cfg, tmp_path, method):
         f1_score(confident["actual_ra"], confident["predicted_ra"], average="macro")
     )
     assert metrics["coverage_over_threshold"] == pytest.approx(len(confident) / len(logs))
+    assert "avg_complement_accuracy" not in metrics
     assert metrics["avg_answered_questions"] == pytest.approx(
         logs["num_answered_questions"].mean()
     )

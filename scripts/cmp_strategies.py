@@ -38,7 +38,6 @@ SUMMARY_METRICS: List[str] = [
     "accuracy_all",
     "f1_macro_all",
     "avg_reduction_rate",
-    "avg_complement_accuracy",
     "pooled_complement_accuracy",
     "coverage_over_threshold",
     "accuracy_over_threshold",

@@ -212,7 +212,6 @@ def summarize_log_stats(
             "total_questions": int(total_questions),
             "avg_answered_questions": None,
             "avg_complemented_questions": None,
-            "avg_complement_accuracy": None,
             "reduction_rate": None,
             "avg_response_time": None,
             "max_response_time": None,
@@ -233,14 +232,8 @@ def summarize_log_stats(
         reduction_rate = float(1.0 - avg_answered / total_questions)
 
     valid_comp = logs_df[logs_df["num_complemented_questions"] > 0]
-    avg_comp_acc = (
-        float(valid_comp["complement_accuracy"].mean())
-        if not valid_comp.empty
-        else None
-    )
-
-    # Per-respondent accuracy weights respondents equally; the pooled accuracy
-    # weights every imputed response equally.
+    # Imputation accuracy weights every imputed response equally. A mean of the
+    # per-respondent accuracies would skip respondents without imputation.
     num_complemented = int(logs_df["num_complemented_questions"].sum())
     num_correct = int(round(
         (valid_comp["complement_accuracy"].astype(float)
@@ -261,7 +254,6 @@ def summarize_log_stats(
         "total_questions": int(total_questions),
         "avg_answered_questions": avg_answered,
         "avg_complemented_questions": avg_complemented,
-        "avg_complement_accuracy": avg_comp_acc,
         "reduction_rate": reduction_rate,
         "avg_response_time": avg_rt,
         "max_response_time": max_rt,

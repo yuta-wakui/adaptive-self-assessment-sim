@@ -34,7 +34,7 @@ def _logs(counts, accuracies):
 
 def test_pooled_accuracy_weights_imputed_responses_equally():
     stats = summarize_log_stats(_logs([1, 9, 0], [0.0, 1.0, None]), 10)
-    assert stats["avg_complement_accuracy"] == 0.5
+    assert "avg_complement_accuracy" not in stats
     assert stats["pooled_complement_accuracy"] == 0.9
     assert (stats["num_complemented_correct"], stats["num_complemented_total"]) == (9, 10)
 

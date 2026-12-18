@@ -266,7 +266,6 @@ def summarize_metrics(experiment: Experiment, result: CVResult) -> Dict[str, Any
         "total_questions": experiment.num_items,
         "avg_answered_questions": values["avg_answered_questions"],
         "avg_complemented_questions": values["avg_complemented_questions"],
-        "avg_complement_accuracy": values["avg_complement_accuracy"],
         "avg_reduction_rate": values["reduction_rate"],
         "accuracy_over_threshold": values["accuracy_over_threshold"],
         "f1_macro_over_threshold": values["f1_macro_over_threshold"],

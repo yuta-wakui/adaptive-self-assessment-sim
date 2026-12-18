@@ -112,7 +112,7 @@ def test_every_strategy_runs_end_to_end(mode, strategy, base_cfg, splits):
         "accuracy_over_threshold", "accuracy_all",
         "f1_macro_over_threshold", "f1_macro_all", "coverage_over_threshold",
         "total_questions", "avg_answered_questions", "avg_complemented_questions",
-        "avg_complement_accuracy",
+        "pooled_complement_accuracy",
         "avg_response_time", "max_response_time", "min_response_time",
     }
     assert expected_keys <= set(sim_results)
