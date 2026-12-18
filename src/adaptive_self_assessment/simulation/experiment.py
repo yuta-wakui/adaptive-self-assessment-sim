@@ -235,16 +235,13 @@ def run_cross_validation(
     return CVResult(folds=pd.DataFrame(fold_results), logs=logs_df)
 
 
-def _mean(df: pd.DataFrame, col: str) -> Optional[float]:
-    """Return the mean of the non-missing values, or None without any."""
-    if col not in df.columns:
-        return None
-    values = df[col].dropna()
-    return None if values.empty else float(values.mean())
-
-
 def summarize_metrics(experiment: Experiment, result: CVResult) -> Dict[str, Any]:
-    """Summarize a run: fold means for k-fold, pooled respondents for LOO.
+    """Summarize a run over the respondents of all folds pooled together.
+
+    Every respondent is tested in exactly one fold, so k-fold and LOO metrics
+    are computed in the same way from the out-of-fold predictions. Macro F1 is
+    not additive across folds, and the number of confident predictions varies
+    by fold, so fold means are not used.
 
     Parameters
     ----------
@@ -259,29 +256,22 @@ def summarize_metrics(experiment: Experiment, result: CVResult) -> Dict[str, Any
         Question counts, imputation accuracy, prediction metrics as fractions and
         the mean response time.
     """
-    if experiment.app.cv.method == "loo":
-        values = {
-            **summarize_prediction_metrics(result.logs),
-            **summarize_log_stats(result.logs, total_questions=experiment.num_items),
-            "total_questions": experiment.num_items,
-        }
-        get = values.get
-    else:
-        def get(col: str) -> Optional[float]:
-            return _mean(result.folds, col)
-
+    values = {
+        **summarize_prediction_metrics(result.logs),
+        **summarize_log_stats(result.logs, total_questions=experiment.num_items),
+    }
     return {
-        "total_questions": get("total_questions"),
-        "avg_answered_questions": get("avg_answered_questions"),
-        "avg_complemented_questions": get("avg_complemented_questions"),
-        "avg_complement_accuracy": get("avg_complement_accuracy"),
-        "avg_reduction_rate": get("reduction_rate"),
-        "accuracy_over_threshold": get("accuracy_over_threshold"),
-        "f1_macro_over_threshold": get("f1_macro_over_threshold"),
-        "coverage_over_threshold": get("coverage_over_threshold"),
-        "accuracy_all": get("accuracy_all"),
-        "f1_macro_all": get("f1_macro_all"),
-        "avg_response_time": get("avg_response_time"),
+        "total_questions": experiment.num_items,
+        "avg_answered_questions": values["avg_answered_questions"],
+        "avg_complemented_questions": values["avg_complemented_questions"],
+        "avg_complement_accuracy": values["avg_complement_accuracy"],
+        "avg_reduction_rate": values["reduction_rate"],
+        "accuracy_over_threshold": values["accuracy_over_threshold"],
+        "f1_macro_over_threshold": values["f1_macro_over_threshold"],
+        "coverage_over_threshold": values["coverage_over_threshold"],
+        "accuracy_all": values["accuracy_all"],
+        "f1_macro_all": values["f1_macro_all"],
+        "avg_response_time": values["avg_response_time"],
     }
 
 

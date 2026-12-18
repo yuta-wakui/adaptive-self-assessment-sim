@@ -35,7 +35,7 @@ n_rows: 100, n_cols: 33
 average_answered_questions: 6.91 / 15
 reduction_rate: 53.9%
 accuracy_all: 0.6800
-f1_macro_all: 0.4933
+f1_macro_all: 0.4937
 
 Saved results to: outputs/results/dsa/sim_results/20260916_191804/dsa_results_rc0p9_ri0p7_sample.csv
 Saved fold results to: outputs/results/dsa/sim_results/20260916_191804/dsa_fold_results_rc0p9_ri0p7_sample.csv
@@ -116,7 +116,7 @@ The simulation performs cross-validation and prints the results to the console. 
 average_answered_questions: 6.91 / 15
 reduction_rate: 53.9%
 accuracy_all: 0.6800
-f1_macro_all: 0.4933
+f1_macro_all: 0.4937
 ```
 
 Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled. The configuration actually used is saved as YAML next to the results and can be passed back to `--config`. The Git commit and library versions are saved alongside it as `*_environment.json`.
@@ -139,7 +139,7 @@ The baseline evaluates prediction performance using all checklist responses. Exa
 === DSA Non-Adaptive Results ===
 Use all questions:
 accuracy_all: 0.7100
-f1_macro_all: 0.5165
+f1_macro_all: 0.5166
 ```
 
 ## Simulation configuration
@@ -228,7 +228,7 @@ python scripts/cmp_strategies.py --include_baseline --seeds 42 43 44 45 46 --job
 
 Each seed changes the fold splits, question selection and model seeds; all strategies share the same splits within a seed. Per-seed results are saved in `seed<seed>/`, and `seed_summary_*.csv` contain the mean and standard deviation by skill and overall, as well as paired differences from the random strategy. `--include_baseline` adds full-item assessment (`all_items`) on the same splits, and `seed_summary_loss_*.csv` report the performance loss (baseline minus strategy). The standard deviation describes variation from re-splitting the same data, not from sampling new respondents. Computation times are only comparable with `--jobs 1`.
 
-All scripts support k-fold and Leave-One-Out (LOO) cross-validation through `cv.method`. K-fold results are means of the fold-level metrics, whereas LOO metrics are computed over all respondents.
+All scripts support k-fold and Leave-One-Out (LOO) cross-validation through `cv.method`. Summary metrics are computed once over the respondents of all folds pooled together, for both k-fold and LOO. Fold-level metrics are saved for reference only.
 
 ### Compare thresholds
 
@@ -238,7 +238,7 @@ All scripts support k-fold and Leave-One-Out (LOO) cross-validation through `cv.
 python scripts/cmp_thresholds.py --config configs/config.yaml
 ```
 
-The columns `acc_ri*`, `f1_ri*`, and `cov_ri*` are **percentages computed over all respondents pooled across folds**. They are not directly comparable with `accuracy_over_threshold`, `f1_macro_over_threshold`, and `coverage_over_threshold` in the other scripts, which are **fractions averaged over folds** for k-fold.
+The columns `acc_ri*`, `f1_ri*`, and `cov_ri*` recompute `accuracy_over_threshold`, `f1_macro_over_threshold`, and `coverage_over_threshold` at each RI value. Like all summary metrics, they are fractions computed over the respondents of all folds pooled together.
 
 ## Code structure and extension points
 

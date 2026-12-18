@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from sklearn.metrics import f1_score
 
 from adaptive_self_assessment.components.selector import SelectionStrategy
 from adaptive_self_assessment.simulation.experiment import (
@@ -18,6 +19,7 @@ from adaptive_self_assessment.simulation.experiment import (
     run_cross_validation,
     summarize_metrics,
 )
+from adaptive_self_assessment.simulation.metrics import select_evaluated
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -57,21 +59,30 @@ def test_splits_depend_only_on_data_and_cv_settings(cfg):
 
 
 @pytest.mark.parametrize("method", ["kfold", "loo"])
-def test_fold_means_for_kfold_and_pooled_respondents_for_loo(cfg, tmp_path, method):
-    _use_rows(cfg, tmp_path, 25)
+def test_metrics_pool_the_respondents_of_all_folds(cfg, tmp_path, method):
+    # 23 respondents give folds of unequal size, where fold means would differ.
+    _use_rows(cfg, tmp_path, 23)
     cfg["cv"].update(method=method, stratified=False)
     experiment = load_experiment(cfg)
-    result = run_cross_validation(experiment, cfg, adaptive=False)
+    result = run_cross_validation(experiment, cfg)
     metrics = summarize_metrics(experiment, result)
 
-    logs = result.logs
-    assert len(logs) == 25
-    if method == "loo":
-        assert len(experiment.splits) == 25
-        expected = logs["correct"].mean()
-    else:
-        expected = logs.groupby("fold")["correct"].mean().mean()
-    assert metrics["accuracy_all"] == pytest.approx(expected)
+    assert len(result.logs) == 23
+    logs = select_evaluated(result.logs)
+    assert len(experiment.splits) == (23 if method == "loo" else cfg["cv"]["folds"])
+    confident = logs[logs["is_confident"]]
+    assert metrics["accuracy_all"] == pytest.approx(logs["correct"].mean())
+    assert metrics["f1_macro_all"] == pytest.approx(
+        f1_score(logs["actual_ra"], logs["predicted_ra"], average="macro")
+    )
+    assert metrics["accuracy_over_threshold"] == pytest.approx(confident["correct"].mean())
+    assert metrics["f1_macro_over_threshold"] == pytest.approx(
+        f1_score(confident["actual_ra"], confident["predicted_ra"], average="macro")
+    )
+    assert metrics["coverage_over_threshold"] == pytest.approx(len(confident) / len(logs))
+    assert metrics["avg_answered_questions"] == pytest.approx(
+        logs["num_answered_questions"].mean()
+    )
 
 
 def test_strategy_comparison_supports_loo(cfg, tmp_path):
@@ -94,8 +105,8 @@ def test_ri_metrics_ignore_respondents_outside_the_evaluation():
         "is_evaluated": [True, True, True, False],
     })
     metrics = _load_script("cmp_thresholds")._metrics_over_threshold_by_ri(logs, 0.7)
-    assert metrics["acc"] == 100.0
-    assert metrics["cov"] == pytest.approx(200 / 3)
+    assert metrics["acc"] == 1.0
+    assert metrics["cov"] == pytest.approx(2 / 3)
 
 
 def test_ri_grid_agrees_with_the_overall_metrics(cfg, tmp_path):
@@ -111,7 +122,7 @@ def test_ri_grid_agrees_with_the_overall_metrics(cfg, tmp_path):
     logs = pd.read_csv(next((tmp_path / "logs").rglob("*.csv")))
     assert table["num_test_excluded"].iloc[0] > 0
     evaluated = logs[logs["is_evaluated"]]
-    assert table["acc_ri0p00"].iloc[0] == pytest.approx(100 * evaluated["correct"].mean())
+    assert table["acc_ri0p00"].iloc[0] == pytest.approx(evaluated["correct"].mean())
 
 
 def test_regression_checker_knows_every_strategy(tmp_path):

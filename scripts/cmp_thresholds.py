@@ -78,7 +78,7 @@ def _metrics_over_threshold_by_ri(logs_df: pd.DataFrame, ri: float) -> Dict[str,
     Returns
     -------
     Dict[str, Optional[float]]
-        Accuracy, macro F1, and coverage in percent (acc, f1, cov).
+        Accuracy, macro F1, and coverage as fractions (acc, f1, cov).
     """
     logs_df = select_evaluated(logs_df)
     if logs_df is None or logs_df.empty:
@@ -96,9 +96,9 @@ def _metrics_over_threshold_by_ri(logs_df: pd.DataFrame, ri: float) -> Dict[str,
     y_true = confident_df["actual_ra"].astype(int)
     y_pred = confident_df["predicted_ra"].astype(int)
 
-    acc = float(accuracy_score(y_true, y_pred) * 100.0)
-    f1 = float(f1_score(y_true, y_pred, average="macro") * 100.0)
-    cov = float(len(confident_df) / len(logs_df) * 100.0)
+    acc = float(accuracy_score(y_true, y_pred))
+    f1 = float(f1_score(y_true, y_pred, average="macro"))
+    cov = float(len(confident_df) / len(logs_df))
     return {"acc": acc, "f1": f1, "cov": cov}
 
 
