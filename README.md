@@ -32,10 +32,10 @@ n_rows: 100, n_cols: 33
 ---- Fold 2/2 ----
 
 === DSA Simulation Results ===
-average_answered_questions: 6.91 / 15
-reduction_rate: 53.9%
-accuracy_all: 0.6800
-f1_macro_all: 0.4937
+average_answered_questions: 6.98 / 15
+reduction_rate: 53.5%
+accuracy_all: 0.7041
+f1_macro_all: 0.6771
 
 Saved results to: outputs/results/dsa/sim_results/20260916_191804/dsa_results_rc0p9_ri0p7_sample.csv
 Saved fold results to: outputs/results/dsa/sim_results/20260916_191804/dsa_fold_results_rc0p9_ri0p7_sample.csv
@@ -101,7 +101,7 @@ python -m pytest
 
 Use the sample configuration at `configs/config.yaml` or copy [configs/template.yaml](configs/template.yaml) to create a custom configuration.
 
-To restrict the evaluation to sufficiently frequent score classes, set `data.common.min_class_ratio` (for example, `0.025`). Classes below this share of a fold's training data are removed from that training data. Test respondents in those classes are excluded from all metrics and counted in `num_test_excluded`.
+The sample configuration and the template restrict the evaluation to sufficiently frequent score classes with `data.common.min_class_ratio: 0.025`. Classes below this share of a fold's training data are removed from that training data. Test respondents in those classes are excluded from all metrics and counted in `num_test_excluded`. Remove the setting to keep every class.
 
 ### 2. Run adaptive self-assessment
 
@@ -113,10 +113,10 @@ The simulation performs cross-validation and prints the results to the console. 
 
 ```text
 === DSA Simulation Results ===
-average_answered_questions: 6.91 / 15
-reduction_rate: 53.9%
-accuracy_all: 0.6800
-f1_macro_all: 0.4937
+average_answered_questions: 6.98 / 15
+reduction_rate: 53.5%
+accuracy_all: 0.7041
+f1_macro_all: 0.6771
 ```
 
 Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled. The configuration actually used is saved as YAML next to the results and can be passed back to `--config`. The Git commit and library versions are saved alongside it as `*_environment.json`.
@@ -140,8 +140,8 @@ The baseline evaluates prediction performance using all checklist responses. Exa
 ```text
 === DSA Non-Adaptive Results ===
 Use all questions:
-accuracy_all: 0.7100
-f1_macro_all: 0.5166
+accuracy_all: 0.7245
+f1_macro_all: 0.6957
 ```
 
 ## Simulation configuration

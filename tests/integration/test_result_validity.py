@@ -33,6 +33,8 @@ def _config(mode):
     cfg["mode"] = mode
     cfg["thresholds"].update(RC=RC, RI=RI)
     cfg["question_selection"]["strategy"] = "random"
+    # The reference fits every class; the rare-class rule is tested separately.
+    cfg["data"]["common"].pop("min_class_ratio", None)
     data = cfg["data"][mode]
     data["input_path"] = str(ROOT / data["input_path"])
     if mode == "ssa":

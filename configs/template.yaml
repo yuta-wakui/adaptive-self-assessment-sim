@@ -8,6 +8,7 @@ data:
     ignore_items:
       - "ignore_col_1"
       - "ignore_col_2"
+    min_class_ratio: 0.025
 
   ssa:
     input_path: "data/your_ssa.csv"
