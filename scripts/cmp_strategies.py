@@ -102,7 +102,8 @@ def evaluate_strategy(
 
     # Secondary metric "computation time" at the strategy level (wall time for the full
     # CV run). avg_response_time is per respondent and includes model fitting;
-    # avg_selection_time and avg_prediction_time exclude it.
+    # avg_selection_time and avg_prediction_time exclude it, and model fitting
+    # is reported per fold as fit_time_per_fold.
     row: Dict[str, Any] = {
         "mode": mode,
         "skill_name": skill_name,

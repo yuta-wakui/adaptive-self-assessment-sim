@@ -20,7 +20,7 @@ STRATEGIES = tuple(s.value for s in SelectionStrategy)
 TIMING_COLUMNS = {
     "response_time", "avg_response_time", "min_response_time", "max_response_time",
     "fit_time", "selection_time", "prediction_time",
-    "avg_fit_time", "avg_selection_time", "avg_prediction_time",
+    "avg_fit_time", "avg_selection_time", "avg_prediction_time", "fit_time_per_fold",
     "selection_preparation_time",
 }
 

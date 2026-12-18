@@ -256,7 +256,8 @@ def summarize_metrics(experiment: Experiment, result: CVResult) -> Dict[str, Any
     -------
     Dict[str, Any]
         Question counts, imputation accuracy, prediction metrics as fractions and
-        the mean response time.
+        computation times. Times cover every test respondent, including those
+        excluded from the metrics; model fitting is the mean total per fold.
     """
     values = {
         **summarize_prediction_metrics(result.logs),
@@ -272,7 +273,14 @@ def summarize_metrics(experiment: Experiment, result: CVResult) -> Dict[str, Any
         "coverage_over_threshold": values["coverage_over_threshold"],
         "accuracy_all": values["accuracy_all"],
         "f1_macro_all": values["f1_macro_all"],
-        "avg_response_time": values["avg_response_time"],
+        **{
+            name: values[name]
+            for name in (
+                "avg_response_time", "avg_selection_time", "avg_prediction_time",
+                "fit_time_per_fold",
+            )
+            if name in values
+        },
     }
 
 

@@ -20,6 +20,7 @@ from adaptive_self_assessment.simulation.metrics import (
     TIME_COLS,
     summarize_fold_totals,
     summarize_log_stats,
+    summarize_times,
 )
 
 
@@ -75,5 +76,29 @@ def test_times_are_separated(simulate, mode):
     adaptive = simulate in (run_ssa_simulation, run_dsa_simulation)
     assert (logs["selection_time"] > 0).all() == adaptive
     assert ("selection_preparation_time" in result) == adaptive
-    for col in TIME_COLS:
+    assert result["fit_time_per_fold"] == pytest.approx(logs["fit_time"].sum())
+    for col in ("selection_time", "prediction_time"):
         assert result[f"avg_{col}"] == pytest.approx(logs[col].mean())
+    assert "avg_fit_time" not in result
+
+
+def test_times_include_excluded_respondents_and_sum_fitting_per_fold():
+    logs = pd.DataFrame({
+        "fold": [0, 0, 1, 1],
+        "is_evaluated": [True, False, True, True],
+        "fit_time": [0.0, 4.0, 2.0, 0.0],
+        "selection_time": [1.0, 3.0, 1.0, 1.0],
+        "prediction_time": [1.0, 1.0, 1.0, 1.0],
+    })
+    logs["response_time"] = logs[list(TIME_COLS)].sum(axis=1)
+    times = summarize_times(logs)
+    # Fold 0 fitted for 4 s through an excluded respondent, fold 1 for 2 s.
+    assert times["fit_time_per_fold"] == 3.0
+    assert times["avg_selection_time"] == 1.5
+    assert times["avg_response_time"] == pytest.approx(logs["response_time"].mean())
+    assert times["max_response_time"] == 8.0
+    logs = logs.assign(
+        num_answered_questions=10, num_complemented_questions=0, complement_accuracy=None
+    )
+    stats = summarize_log_stats(logs, 10)
+    assert {name: stats[name] for name in times} == times

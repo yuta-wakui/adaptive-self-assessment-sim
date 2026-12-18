@@ -17,7 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "cmp_strategies.py"
 TIME_COLS = [
-    "avg_response_time", "avg_fit_time", "avg_selection_time", "avg_prediction_time",
+    "avg_response_time", "fit_time_per_fold", "avg_selection_time", "avg_prediction_time",
     "selection_preparation_time", "elapsed_sec",
 ]
 

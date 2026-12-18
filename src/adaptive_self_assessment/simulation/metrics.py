@@ -101,8 +101,9 @@ def summarize_fold_totals(df_fold: pd.DataFrame) -> Dict[str, Any]:
     Returns
     -------
     Dict[str, Any]
-        Imputation accuracy pooled over all imputed responses, mean computation
-        times, and the numbers of evaluated and excluded respondents if recorded.
+        Imputation accuracy pooled over all imputed responses, the mean selection
+        preparation time per fold, and the numbers of evaluated and excluded
+        respondents if recorded.
     """
     num_complemented = int(df_fold["num_complemented_total"].sum())
     num_correct = int(df_fold["num_complemented_correct"].sum())
@@ -113,9 +114,10 @@ def summarize_fold_totals(df_fold: pd.DataFrame) -> Dict[str, Any]:
             num_correct, num_complemented
         ),
     }
-    for col in (*(f"avg_{c}" for c in TIME_COLS), "selection_preparation_time"):
-        if col in df_fold.columns:
-            result[col] = float(df_fold[col].mean())
+    if "selection_preparation_time" in df_fold.columns:
+        result["selection_preparation_time"] = float(
+            df_fold["selection_preparation_time"].mean()
+        )
     for col in ("num_test_evaluated", "num_test_excluded"):
         if col in df_fold.columns:
             result[col] = int(df_fold[col].sum())
@@ -204,6 +206,8 @@ def summarize_log_stats(
         - response_time
     """
 
+    # Computation times cover every test respondent, evaluated or not.
+    times = summarize_times(logs_df)
     logs_df = select_evaluated(logs_df)
 
     # empty guard
@@ -213,12 +217,10 @@ def summarize_log_stats(
             "avg_answered_questions": None,
             "avg_complemented_questions": None,
             "reduction_rate": None,
-            "avg_response_time": None,
-            "max_response_time": None,
-            "min_response_time": None,
             "num_complemented_total": 0,
             "num_complemented_correct": 0,
             "pooled_complement_accuracy": None,
+            **times,
         }
 
     validate_columns(logs_df, LOG_STATS_REQUIRED_COLS, "logs_df")
@@ -240,34 +242,63 @@ def summarize_log_stats(
          * valid_comp["num_complemented_questions"]).sum()
     ))
 
-    avg_rt = None
-    max_rt = None
-    min_rt = None
-
-    rt = logs_df["response_time"].dropna()
-    if not rt.empty:
-        avg_rt = float(rt.mean())
-        max_rt = float(rt.max())
-        min_rt = float(rt.min())
-
     return {
         "total_questions": int(total_questions),
         "avg_answered_questions": avg_answered,
         "avg_complemented_questions": avg_complemented,
         "reduction_rate": reduction_rate,
-        "avg_response_time": avg_rt,
-        "max_response_time": max_rt,
-        "min_response_time": min_rt,
         "num_complemented_total": num_complemented,
         "num_complemented_correct": num_correct,
         "pooled_complement_accuracy": _pooled_complement_accuracy(
             num_correct, num_complemented
         ),
-        **{
-            f"avg_{col}": float(logs_df[col].mean())
-            for col in TIME_COLS if col in logs_df.columns
-        },
+        **times,
     }
+
+
+def summarize_times(logs_df: Optional[pd.DataFrame]) -> Dict[str, Optional[float]]:
+    """Summarize computation times over every test respondent.
+
+    Models are cached within a fold, so a model's fitting time is charged to the
+    first respondent who needs it. Fitting is therefore reported as the total per
+    fold, averaged over folds; the other times are means per respondent.
+
+    Parameters
+    ----------
+    logs_df : Optional[pd.DataFrame]
+        Respondent logs of one or more folds, including respondents excluded
+        from the metrics.
+
+    Returns
+    -------
+    Dict[str, Optional[float]]
+        Response time statistics, mean selection and prediction times per
+        respondent, and fit_time_per_fold if these columns are recorded.
+    """
+    result: Dict[str, Optional[float]] = {
+        "avg_response_time": None,
+        "max_response_time": None,
+        "min_response_time": None,
+    }
+    if logs_df is None or logs_df.empty:
+        return result
+    rt = logs_df["response_time"].dropna()
+    if not rt.empty:
+        result.update(
+            avg_response_time=float(rt.mean()),
+            max_response_time=float(rt.max()),
+            min_response_time=float(rt.min()),
+        )
+    for col in ("selection_time", "prediction_time"):
+        if col in logs_df.columns:
+            result[f"avg_{col}"] = float(logs_df[col].mean())
+    if "fit_time" in logs_df.columns:
+        per_fold = (
+            logs_df.groupby("fold")["fit_time"].sum()
+            if "fold" in logs_df.columns else pd.Series([logs_df["fit_time"].sum()])
+        )
+        result["fit_time_per_fold"] = float(per_fold.mean())
+    return result
 
 IG_COUNT_COLS = (
     "ig_scored_steps",
