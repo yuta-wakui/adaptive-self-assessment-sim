@@ -1,3 +1,9 @@
+"""Unit tests for entropy and the Information Gain calculation.
+
+Copyright (c) 2026 Yuta Wakui
+Licensed under the MIT License.
+"""
+
 import math
 
 import numpy as np

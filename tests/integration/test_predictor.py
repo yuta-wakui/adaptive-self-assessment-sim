@@ -1,62 +1,28 @@
-# -*- coding: utf-8 -*-
-"""
-Integration tests for predictors used during adaptive self-assessment simulations.
-This module tests the item-level and overall-level predictors used during adaptive self-assessment simulations.
+"""Integration tests for the item and overall predictors used in the simulations.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: tests/integration/test_predictor.py
-# Author: Yuta Wakui
-# Date: 2026-02-11
-# Description: Integration tests for predictors during adaptive self-assessment
-
-import os
-import pandas as pd
 import numpy as np
-import pytest
-import yaml
+import pandas as pd
 
-from adaptive_self_assessment.components.selector import QuestionSelector
-from adaptive_self_assessment.components.predictor import (
-    predict_item_ssa, predict_item_dsa,
-    predict_overall_ssa, predict_overall_dsa
-)
 from adaptive_self_assessment.components.model_store import ModelStore
+from adaptive_self_assessment.components.predictor import (
+    predict_item_dsa,
+    predict_item_ssa,
+    predict_overall_dsa,
+    predict_overall_ssa,
+)
+from adaptive_self_assessment.components.selector import QuestionSelector
+
+from helpers import load_config
 
 
-def _load_config(config_path: str = "configs/config.yaml"):
-    """
-    load configuration from a YAML file
-    
-    Parameters:
-    ----------
-    config_path: str
-        path to the configuration file (default: "configs/config.yaml")
-    
-    Returns:
-    -------
-    cfg: Dict[str, Any] 
-        configuration dictionary loaded from the file
-    """
-    if not os.path.exists(config_path):
-        raise FileNotFoundError(f"Config file not found: {config_path}")
-    with open(config_path, 'r', encoding='utf-8') as f:
-        return yaml.safe_load(f)
+def test_predict_item_ssa():
+    cfg = load_config()
+    df_w1 = pd.read_csv(cfg["data"]["ssa"]["input_path"])
 
-
-@pytest.mark.parametrize("ssa_path", [
-    "data/sample/ssa/ssa_data_sample.csv",
-])
-def test_predict_item_ssa(ssa_path):
-    # load data
-    if not os.path.exists(ssa_path):
-        pytest.skip(f"File not found: {ssa_path}")
-    df_w1 = pd.read_csv(ssa_path)
-
-    # get column names
-    cfg = _load_config()
     data_cfg = cfg.get("data", {})
     ca_cols_ssa = data_cfg.get("ssa", {}).get("item_cols", [])
     if not ca_cols_ssa:
@@ -68,8 +34,6 @@ def test_predict_item_ssa(ssa_path):
 
     used_id = int(np.random.choice(df_w1.index))
     df_w1_train = df_w1[df_w1.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Ca = {}
     C = ca_cols_ssa.copy()
@@ -99,17 +63,11 @@ def test_predict_item_ssa(ssa_path):
     assert len(Ca) == len(ca_cols_ssa)
     assert C == []
 
-@pytest.mark.parametrize("dsa_path", [
-    "data/sample/dsa/dsa_data_sample.csv",
-])
-def test_predict_item_dsa(dsa_path):
-    # load data
-    if not os.path.exists(dsa_path):
-        pytest.skip(f"File not found: {dsa_path}")
-    df_w2 = pd.read_csv(dsa_path)
 
-    # get column names
-    cfg = _load_config()
+def test_predict_item_dsa():
+    cfg = load_config()
+    df_w2 = pd.read_csv(cfg["data"]["dsa"]["input_path"])
+
     data_cfg = cfg.get("data", {})
     dsa_cfg = data_cfg.get("dsa", {})
     pra_col_dsa = dsa_cfg.get("past_overall_col", "")
@@ -124,8 +82,6 @@ def test_predict_item_dsa(dsa_path):
 
     used_id = int(np.random.choice(df_w2.index))
     df_w2_train = df_w2[df_w2.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Pra = int(df_w2.loc[used_id, pra_col_dsa])
     Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_dsa}
@@ -159,13 +115,11 @@ def test_predict_item_dsa(dsa_path):
     assert len(Ca) == len(ca_cols_dsa)
     assert C == []
 
-@pytest.mark.parametrize("ssa_path", ["data/sample/ssa/ssa_data_sample.csv"])
-def test_predict_overall_ssa(ssa_path):
-    if not os.path.exists(ssa_path):
-        pytest.skip(f"File not found: {ssa_path}")
-    df_w1 = pd.read_csv(ssa_path)
 
-    cfg = _load_config()
+def test_predict_overall_ssa():
+    cfg = load_config()
+    df_w1 = pd.read_csv(cfg["data"]["ssa"]["input_path"])
+
     ssa_cfg = cfg.get("data", {}).get("ssa", {})
     ca_cols_ssa = ssa_cfg.get("item_cols", [])
     ra_col_ssa = ssa_cfg.get("overall_col")
@@ -178,8 +132,6 @@ def test_predict_overall_ssa(ssa_path):
 
     used_id = int(np.random.choice(df_w1.index))
     df_w1_train = df_w1[df_w1.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Ca = {c: int(df_w1.loc[used_id, c]) for c in ca_cols_ssa}
 
@@ -196,13 +148,10 @@ def test_predict_overall_ssa(ssa_path):
     assert 0.0 <= confidence <= 1.0
 
 
-@pytest.mark.parametrize("dsa_path", ["data/sample/dsa/dsa_data_sample.csv"])
-def test_predict_overall_dsa(dsa_path):
-    if not os.path.exists(dsa_path):
-        pytest.skip(f"File not found: {dsa_path}")
-    df_w2 = pd.read_csv(dsa_path)
+def test_predict_overall_dsa():
+    cfg = load_config()
+    df_w2 = pd.read_csv(cfg["data"]["dsa"]["input_path"])
 
-    cfg = _load_config()
     dsa_cfg = cfg.get("data", {}).get("dsa", {})
     pra_col_dsa = dsa_cfg.get("past_overall_col", "")
     pca_cols_dsa = dsa_cfg.get("past_item_cols", [])
@@ -217,8 +166,6 @@ def test_predict_overall_dsa(dsa_path):
 
     used_id = int(np.random.choice(df_w2.index))
     df_w2_train = df_w2[df_w2.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Pra = int(df_w2.loc[used_id, pra_col_dsa])
     Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_dsa}

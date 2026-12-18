@@ -1,3 +1,9 @@
+"""Unit tests for the masked probability estimator used by Information Gain.
+
+Copyright (c) 2026 Yuta Wakui
+Licensed under the MIT License.
+"""
+
 import numpy as np
 import pandas as pd
 import pytest

@@ -7,11 +7,8 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-from pathlib import Path
-
 import pandas as pd
 import pytest
-import yaml
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -24,19 +21,19 @@ from adaptive_self_assessment.simulation import (
     run_ssa_simulation,
 )
 
-ROOT = Path(__file__).resolve().parents[2]
+from helpers import load_config
+
 RC, RI = 0.75, 0.9
 
 
 def _config(mode):
-    cfg = yaml.safe_load((ROOT / "configs/config.yaml").read_text(encoding="utf-8"))
+    cfg = load_config()
     cfg["mode"] = mode
     cfg["thresholds"].update(RC=RC, RI=RI)
     cfg["question_selection"]["strategy"] = "random"
     # The reference fits every class; the rare-class rule is tested separately.
     cfg["data"]["common"].pop("min_class_ratio", None)
     data = cfg["data"][mode]
-    data["input_path"] = str(ROOT / data["input_path"])
     if mode == "ssa":
         return cfg, data["item_cols"], data["overall_col"], []
     past = [data["past_overall_col"], *data["past_item_cols"]]

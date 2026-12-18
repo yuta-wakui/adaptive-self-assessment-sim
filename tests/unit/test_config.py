@@ -1,14 +1,8 @@
-# -*- coding: utf-8 -*-
-"""
-Unit tests for config.py: CVConfig, load_cv_config, validate_cv_config.
+"""Unit tests for config.py: CVConfig, load_cv_config, validate_cv_config.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
-
-# File: tests/unit/test_config.py
-# Author: Yuta Wakui
-# Date: 2026-04-04
 
 import pytest
 from adaptive_self_assessment.simulation.config import (

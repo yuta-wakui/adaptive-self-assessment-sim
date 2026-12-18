@@ -1,6 +1,5 @@
-# -*- coding: utf-8 -*-
-"""
-Integration tests for question selection strategies in adaptive simulations.
+"""Integration tests for question selection strategies in adaptive simulations.
+
 This module runs every SelectionStrategy end-to-end through both the SSA and DSA
 simulations, so that a strategy cannot be added to the selector without also being
 wired into the simulation loop.
@@ -9,26 +8,19 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: tests/integration/test_strategies.py
-# Author: Yuta Wakui
-# Date: 2026-10-30
-# Description: Integration tests for every question selection strategy (SSA and DSA)
-
 import copy
-import os
 import sys
 from typing import Any, Callable, Dict, List, Tuple
 
 import pandas as pd
 import pytest
-import yaml
 from sklearn.model_selection import train_test_split
 
 from adaptive_self_assessment.components.selector import IG_STRATEGIES, SelectionStrategy
 from adaptive_self_assessment.simulation.adaptive_ssa import run_ssa_simulation
 from adaptive_self_assessment.simulation.adaptive_dsa import run_dsa_simulation
 
-CFG_PATH = "configs/config.yaml"
+from helpers import load_config
 
 # mode -> (simulation function, item column key, overall column key)
 MODES: Dict[str, Tuple[Callable, str, str]] = {
@@ -43,16 +35,9 @@ ALL_STRATEGIES: List[SelectionStrategy] = list(SelectionStrategy)
 # Helpers / fixtures
 # ----------------------------
 
-def _load_config(config_path: str = CFG_PATH) -> Dict[str, Any]:
-    with open(config_path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f)
-
-
 @pytest.fixture(scope="module")
 def base_cfg() -> Dict[str, Any]:
-    if not os.path.exists(CFG_PATH):
-        pytest.skip(f"Config file not found: {CFG_PATH}")
-    return _load_config(CFG_PATH)
+    return load_config()
 
 
 @pytest.fixture(scope="module")
@@ -61,8 +46,6 @@ def splits(base_cfg) -> Dict[str, Tuple[pd.DataFrame, pd.DataFrame]]:
     out = {}
     for mode in MODES:
         path = base_cfg["data"][mode]["input_path"]
-        if not os.path.exists(path):
-            pytest.skip(f"File not found: {path}")
         df = pd.read_csv(path)
         ignore = base_cfg["data"]["common"].get("ignore_items") or []
         df = df.drop(columns=[c for c in ignore if c in df.columns])

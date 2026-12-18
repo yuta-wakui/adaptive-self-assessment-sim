@@ -4,11 +4,8 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-from pathlib import Path
-
 import pandas as pd
 import pytest
-import yaml
 
 from adaptive_self_assessment.simulation import (
     run_dsa_simulation,
@@ -22,6 +19,8 @@ from adaptive_self_assessment.simulation.metrics import (
     summarize_log_stats,
     summarize_times,
 )
+
+from helpers import load_config
 
 
 def _logs(counts, accuracies):
@@ -60,7 +59,7 @@ def test_pooled_accuracy_across_folds_uses_counts():
     (run_non_adaptive_ssa_simulation, "ssa"), (run_non_adaptive_dsa_simulation, "dsa"),
 ])
 def test_times_are_separated(simulate, mode):
-    cfg = yaml.safe_load(Path("configs/config.yaml").read_text(encoding="utf-8"))
+    cfg = load_config()
     cfg["mode"] = mode
     df = pd.read_csv(cfg["data"][mode]["input_path"])
     # The same respondent twice: every model is already fitted the second time.

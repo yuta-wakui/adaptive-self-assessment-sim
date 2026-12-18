@@ -1,4 +1,8 @@
-"""Regression checks for fold-specific question-selection preparation."""
+"""Regression checks for fold-specific question selection preparation.
+
+Copyright (c) 2026 Yuta Wakui
+Licensed under the MIT License.
+"""
 
 import pandas as pd
 import pytest

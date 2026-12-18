@@ -6,12 +6,10 @@ Licensed under the MIT License.
 
 import copy
 import importlib.util
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
-import yaml
 from sklearn.metrics import f1_score
 
 from adaptive_self_assessment.components.selector import SelectionStrategy
@@ -22,11 +20,10 @@ from adaptive_self_assessment.simulation.experiment import (
 )
 from adaptive_self_assessment.simulation.metrics import select_evaluated
 
-ROOT = Path(__file__).resolve().parents[2]
-
+from helpers import ROOT, SCRIPTS_DIR, load_config
 
 def _load_script(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS_DIR / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -34,10 +31,8 @@ def _load_script(name):
 
 @pytest.fixture
 def cfg(tmp_path):
-    out = yaml.safe_load((ROOT / "configs/config.yaml").read_text(encoding="utf-8"))
+    out = load_config()
     out["mode"] = "ssa"
-    data = out["data"]["ssa"]
-    data["input_path"] = str(ROOT / data["input_path"])
     out["logging"].update(log_dir=str(tmp_path / "logs"), timestamped=False)
     return out
 
@@ -90,7 +85,6 @@ def test_metrics_pool_the_respondents_of_all_folds(cfg, tmp_path, method):
 def test_metrics_pool_folds_with_different_numbers_of_evaluated_respondents(cfg, tmp_path):
     # The sample DSA data contain one overall score class with two respondents.
     cfg["mode"] = "dsa"
-    cfg["data"]["dsa"]["input_path"] = str(ROOT / cfg["data"]["dsa"]["input_path"])
     cfg["data"]["common"]["min_class_ratio"] = 0.12
     cfg["cv"]["folds"] = 3
     experiment = load_experiment(cfg)
@@ -202,7 +196,6 @@ def test_ri_grid_agrees_with_the_overall_metrics(cfg, tmp_path):
     """With every respondent confident, the RI metrics equal the pooled accuracy."""
     # The sample DSA data contain one overall score class with two respondents.
     cfg["mode"] = "dsa"
-    cfg["data"]["dsa"]["input_path"] = str(ROOT / cfg["data"]["dsa"]["input_path"])
     cfg["data"]["common"]["min_class_ratio"] = 0.12
     cfg["thresholds"].update(rc_grid=[0.8], ri_grid=[0.0])
     table = _load_script("cmp_thresholds").compare_thresholds(

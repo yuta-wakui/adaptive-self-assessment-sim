@@ -8,7 +8,6 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -17,7 +16,8 @@ import yaml
 
 from adaptive_self_assessment.simulation.config import apply_mode
 
-ROOT = Path(__file__).resolve().parents[2]
+from helpers import ROOT, SCRIPTS_DIR, load_config
+
 SCRIPTS = [
     "run_adaptive_sim", "run_non_adaptive_sim",
     "cmp_params", "cmp_thresholds", "cmp_strategies",
@@ -27,10 +27,10 @@ SCRIPTS = [
 @pytest.fixture
 def cfg(tmp_path):
     """Small DSA configuration whose data and outputs live in tmp_path."""
-    out = yaml.safe_load((ROOT / "configs/config.yaml").read_text(encoding="utf-8"))
+    out = load_config()
     for mode in ("ssa", "dsa"):
         data = out["data"][mode]
-        df = pd.read_csv(ROOT / data["input_path"]).head(40)
+        df = pd.read_csv(data["input_path"]).head(40)
         data["input_path"] = str(tmp_path / f"{mode}.csv")
         df.to_csv(data["input_path"], index=False)
     for kind in ("item_model", "overall_model"):
@@ -46,7 +46,7 @@ def _run(script, cfg, tmp_path, *args, mode="dsa", path=None):
     if path is None:
         path = tmp_path / "input.yaml"
         path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
-    cmd = [sys.executable, str(ROOT / "scripts" / f"{script}.py")]
+    cmd = [sys.executable, str(SCRIPTS_DIR / f"{script}.py")]
     cmd += ["--configs" if script == "cmp_strategies" else "--config", str(path)]
     if mode is not None:
         cmd += ["--mode", mode]

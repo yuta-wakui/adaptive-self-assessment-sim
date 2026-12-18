@@ -1,16 +1,8 @@
-# -*- coding: utf-8 -*-
-"""
-Unit tests for the ModelStore class.
-This module tests the functionality of the ModelStore class for caching trained models.
+"""Unit tests for the ModelStore cache of trained models.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
-
-# File: tests/unit/test_model_store.py
-# Author: Yuta Wakui
-# Date: 2026-02-11
-# Description: Unit tests for ModelStore
 
 from sklearn.base import BaseEstimator
 

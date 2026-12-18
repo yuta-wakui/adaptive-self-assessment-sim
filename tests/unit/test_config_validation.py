@@ -12,7 +12,9 @@ import yaml
 
 from adaptive_self_assessment.simulation.config import load_app_config
 
-PUBLIC_CONFIGS = ["configs/config.yaml", "configs/template.yaml"]
+from helpers import CONFIG_PATH, TEMPLATE_PATH, load_yaml
+
+PUBLIC_CONFIGS = [CONFIG_PATH, TEMPLATE_PATH]
 
 
 @pytest.fixture
@@ -59,12 +61,12 @@ def _set(cfg, path, value):
     return out
 
 
-@pytest.mark.parametrize("path", PUBLIC_CONFIGS)
+@pytest.mark.parametrize("path", PUBLIC_CONFIGS, ids=lambda p: p.name)
 def test_public_configs_are_valid(path):
-    load_app_config(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
+    load_app_config(load_yaml(path))
 
 
-@pytest.mark.parametrize("path", PUBLIC_CONFIGS)
+@pytest.mark.parametrize("path", PUBLIC_CONFIGS, ids=lambda p: p.name)
 def test_commented_ig_settings_can_be_uncommented_in_place(path):
     text = Path(path).read_text(encoding="utf-8")
     start = text.index("  # information_gain:")

@@ -14,8 +14,9 @@ import pandas as pd
 import pytest
 import yaml
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "scripts" / "cmp_strategies.py"
+from helpers import ROOT, SCRIPTS_DIR, load_config
+
+SCRIPT = SCRIPTS_DIR / "cmp_strategies.py"
 TIME_COLS = [
     "avg_response_time", "fit_time_per_fold", "avg_selection_time", "avg_prediction_time",
     "selection_preparation_time", "elapsed_sec",
@@ -27,11 +28,11 @@ spec.loader.exec_module(cmp_strategies)
 
 
 def _config(tmp_path, skill):
-    cfg = yaml.safe_load((ROOT / "configs/config.yaml").read_text(encoding="utf-8"))
+    cfg = load_config()
     cfg["data"]["common"]["skill_name"] = skill
     data = cfg["data"]["ssa"]
     # Ten respondents per overall score keep the repeated runs short.
-    df = pd.read_csv(ROOT / data["input_path"]).groupby(data["overall_col"]).head(10)
+    df = pd.read_csv(data["input_path"]).groupby(data["overall_col"]).head(10)
     data["input_path"] = str(tmp_path / f"{skill}.csv")
     df.to_csv(data["input_path"], index=False)
     cfg["cv"]["folds"] = 2
@@ -107,7 +108,7 @@ def test_baseline_matches_the_non_adaptive_script(tmp_path):
     cfg["results"]["output_dir"] = str(tmp_path / "n")
     Path(config).write_text(yaml.safe_dump(cfg), encoding="utf-8")
     subprocess.run(
-        [sys.executable, str(ROOT / "scripts/run_non_adaptive_sim.py"), "--config", config,
+        [sys.executable, str(SCRIPTS_DIR / "run_non_adaptive_sim.py"), "--config", config,
          "--mode", "ssa"],
         env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, check=True, capture_output=True,
     )

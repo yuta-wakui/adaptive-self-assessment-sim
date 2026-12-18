@@ -5,11 +5,9 @@ Licensed under the MIT License.
 """
 
 import copy
-from pathlib import Path
 
 import pandas as pd
 import pytest
-import yaml
 
 from adaptive_self_assessment.components import predictor
 from adaptive_self_assessment.components.selector import SelectionStrategy
@@ -25,6 +23,8 @@ from adaptive_self_assessment.simulation.preprocessing import (
     remove_rare_classes,
     require_multiple_classes,
 )
+
+from helpers import load_config
 
 SIMULATIONS = {
     "ssa": [(adaptive_ssa, "run_ssa_simulation"),
@@ -81,7 +81,7 @@ def test_empty_result_is_an_error(df):
     (mode, *sim) for mode, sims in SIMULATIONS.items() for sim in sims
 ])
 def test_simulation_removes_rare_classes_and_excludes_them_from_metrics(mode, module, name, monkeypatch):
-    cfg = yaml.safe_load(Path("configs/config.yaml").read_text(encoding="utf-8"))
+    cfg = load_config()
     cfg["mode"] = mode
     data = cfg["data"][mode]
     df = pd.read_csv(data["input_path"])
@@ -142,7 +142,7 @@ def test_nobody_is_excluded_without_a_minimum_class_ratio():
 
 
 def test_rare_past_class_is_kept_in_dsa():
-    cfg = yaml.safe_load(Path("configs/config.yaml").read_text(encoding="utf-8"))
+    cfg = load_config()
     cfg["data"]["common"]["min_class_ratio"] = 0.025
     data = cfg["data"]["dsa"]
     df = pd.read_csv(data["input_path"])
@@ -159,7 +159,7 @@ def test_rare_past_class_is_kept_in_dsa():
 
 
 def _single_class_fold(mode, ratio):
-    cfg = yaml.safe_load(Path("configs/config.yaml").read_text(encoding="utf-8"))
+    cfg = load_config()
     cfg["mode"] = mode
     data = cfg["data"][mode]
     target = data["overall_col" if mode == "ssa" else "current_overall_col"]

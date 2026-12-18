@@ -1,16 +1,8 @@
-# -*- coding: utf-8 -*-
-"""
-Unit tests for question item selection during adaptive self-assessment simulations.
-This module tests the functions for selecting question items during adaptive self-assessment simulations.
+"""Unit tests for question item selection in adaptive self-assessment simulations.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
-
-# File: tests/unit/test_selector.py
-# Author: Yuta Wakui
-# Date: 2026-02-11
-# Description: Unit tests for question item selection during adaptive self-assessment
 
 import pytest
 import pandas as pd
