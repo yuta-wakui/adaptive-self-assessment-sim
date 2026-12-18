@@ -48,9 +48,6 @@ SET_ADAPTIVE_STRATEGIES = {
     SelectionStrategy.INTER_ITEM_MRMR_UNANSWERED,
 }
 
-# Backward-compatible name for the original set-adaptive strategies.
-ADAPTIVE_STRATEGIES = SET_ADAPTIVE_STRATEGIES
-
 # Value-adaptive strategies that use the respondent's available answer values.
 IG_STRATEGIES = {
     SelectionStrategy.RUBRIC_BASED_IG,
