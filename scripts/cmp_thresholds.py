@@ -6,17 +6,18 @@ Licensed under the MIT License.
 
 import argparse
 import os
-from datetime import datetime
 from numbers import Real
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score
 
-from adaptive_self_assessment.simulation.config import MODES, apply_mode
+from adaptive_self_assessment.simulation.config import MODES, apply_mode, load_output_settings
 from adaptive_self_assessment.simulation.experiment import (
     load_config,
     load_experiment,
+    require_new_files,
+    reserve_run_id,
     run_cross_validation,
     save_run_config,
     summarize_diagnostics,
@@ -111,7 +112,10 @@ def compare_thresholds(
     """Compare RC and RI confidence thresholds using fixed CV splits.
 
     Simulations run once per RC value. RI-specific metrics are recomputed
-    from pooled respondent logs without repeating the simulation.
+    from pooled respondent logs without repeating the simulation. The metrics
+    at the configured RI (the "_over_threshold" columns) are left out of the
+    table. In the saved respondent logs, is_confident refers to the configured
+    RI recorded in their RI_THRESHOLD column, not to the RI grid.
 
     Parameters
     ----------
@@ -131,24 +135,32 @@ def compare_thresholds(
     app, mode = experiment.app, experiment.mode
     selector_strategy = app.selector.strategy
 
+    # Omitted or null grids use the configured threshold.
     thresholds_cfg = cfg.get("thresholds", {}) or {}
+    rc_grid, ri_grid = thresholds_cfg.get("rc_grid"), thresholds_cfg.get("ri_grid")
     rc_values = _validate_grid(
-        thresholds_cfg.get("rc_grid", [app.thresholds.rc]), "rc_grid"
+        [app.thresholds.rc] if rc_grid is None else rc_grid, "rc_grid"
     )
     ri_values = _validate_grid(
-        thresholds_cfg.get("ri_grid", [app.thresholds.ri]), "ri_grid"
+        [app.thresholds.ri] if ri_grid is None else ri_grid, "ri_grid"
     )
 
-    # results saving settings
-    logging_cfg = cfg.get("logging", {}) or {}
-    save_logs = bool(logging_cfg.get("save_logs", True))
-    base_log_dir = logging_cfg.get("log_dir", "outputs/logs")
-    timestamped = bool(logging_cfg.get("timestamped", True))
-
-    # output base
-    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+    # Fix the output paths and refuse to overwrite earlier results before running.
+    out = load_output_settings(cfg)
+    save_logs = save_user_logs and out.save_logs
+    log_dir = os.path.join(out.log_dir, mode, "user_logs_thresholds")
+    run_id = reserve_run_id(
+        [os.path.join(output_dir, mode)]
+        + ([log_dir] if save_logs and out.logs_timestamped else [])
+    )
     out_base = os.path.join(output_dir, mode, run_id)
-    os.makedirs(out_base, exist_ok=True)
+    log_subdir = os.path.join(log_dir, run_id) if out.logs_timestamped else log_dir
+    log_paths = {
+        RC: os.path.join(log_subdir, f"{mode}_user_logs_cmp_thresholds_rc{_to_p_str(RC)}.csv")
+        for RC in rc_values
+    }
+    if save_logs:
+        require_new_files(log_paths.values())
     save_run_config(cfg, out_base, f"{mode}_threshold_comparison_config.yaml")
 
     comparison_rows: List[Dict[str, Any]] = []
@@ -192,15 +204,10 @@ def compare_thresholds(
 
         comparison_rows.append(row)
 
-        if save_user_logs and save_logs:
-            log_subdir = os.path.join(base_log_dir, mode, "user_logs_thresholds")
-            if timestamped:
-                log_subdir = os.path.join(log_subdir, run_id)
+        if save_logs:
             os.makedirs(log_subdir, exist_ok=True)
-
-            log_name = f"{mode}_user_logs_cmp_thresholds_rc{_to_p_str(RC)}.csv"
-            logs_all_df.to_csv(os.path.join(log_subdir, log_name), index=False)
-            print(f"Saved user logs: {os.path.join(log_subdir, log_name)}")
+            logs_all_df.to_csv(log_paths[RC], index=False)
+            print(f"Saved user logs: {log_paths[RC]}")
 
     comparison_df = pd.DataFrame(comparison_rows)
     comp_path = os.path.join(out_base, f"{mode}_threshold_comparison.csv")

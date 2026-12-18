@@ -6,12 +6,15 @@ Licensed under the MIT License.
 
 import copy
 import importlib.util
+import json
 
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 from sklearn.metrics import f1_score
 
+from adaptive_self_assessment.components import predictor
 from adaptive_self_assessment.components.selector import SelectionStrategy
 from adaptive_self_assessment.simulation.experiment import (
     load_experiment,
@@ -129,6 +132,143 @@ def test_metrics_without_confident_predictions(cfg, tmp_path):
     assert metrics["accuracy_over_threshold"] is None
     assert metrics["f1_macro_over_threshold"] is None
     assert metrics["accuracy_all"] == pytest.approx(result.logs["correct"].mean())
+
+
+def test_a_run_without_evaluated_respondents_stops(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 20)
+    experiment = load_experiment(cfg)
+    result = run_cross_validation(experiment, cfg, adaptive=False)
+    result.logs["is_evaluated"] = False
+    message = r"No test respondent can be evaluated for ssa skill '.+' \(cv seed 42\): all 20"
+    with pytest.raises(ValueError, match=message):
+        summarize_metrics(experiment, result)
+    # A single evaluated respondent is enough.
+    result.logs.loc[0, "is_evaluated"] = True
+    assert summarize_metrics(experiment, result)["accuracy_all"] in (0.0, 1.0)
+
+
+def _without_evaluated_respondents(module, monkeypatch):
+    """Make every test respondent of the module's runs excluded from the metrics."""
+    original = module.run_cross_validation
+
+    def run(*args, **kwargs):
+        result = original(*args, **kwargs)
+        result.logs["is_evaluated"] = False
+        return result
+    monkeypatch.setattr(module, "run_cross_validation", run)
+
+
+NO_EVALUATED = "No test respondent can be evaluated"
+
+
+@pytest.mark.parametrize("strategy", [
+    "rubric_based_ig", "inter_item_ig_unanswered", "random", "all_items",
+])
+def test_strategy_comparison_reports_runs_without_evaluated_respondents(
+    cfg, tmp_path, monkeypatch, strategy
+):
+    # IG diagnostics are undefined without evaluated respondents; the cause
+    # must be reported instead of missing diagnostics.
+    _use_rows(cfg, tmp_path, 20)
+    module = _load_script("cmp_strategies")
+    _without_evaluated_respondents(module, monkeypatch)
+    with pytest.raises(ValueError, match=NO_EVALUATED):
+        module.evaluate_strategy(cfg, strategy, False, "")
+
+
+@pytest.mark.parametrize("script, strategy", [
+    ("run_adaptive_sim", "rubric_based_ig"),
+    ("run_adaptive_sim", "random"),
+    ("run_non_adaptive_sim", "random"),
+    ("cmp_thresholds", "rubric_based_ig"),
+    ("cmp_params", "rubric_based_ig"),
+])
+def test_scripts_report_runs_without_evaluated_respondents(
+    cfg, tmp_path, monkeypatch, script, strategy
+):
+    _use_rows(cfg, tmp_path, 20)
+    cfg["question_selection"]["strategy"] = strategy
+    cfg["results"]["output_dir"] = str(tmp_path / "results")
+    module = _load_script(script)
+    _without_evaluated_respondents(module, monkeypatch)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(cfg), encoding="utf-8")
+    with pytest.raises(ValueError, match=NO_EVALUATED):
+        if script == "run_adaptive_sim":
+            module.run_simulations(str(path), "ssa")
+        elif script == "run_non_adaptive_sim":
+            module.run_non_adaptive_simulations(str(path), "ssa")
+        elif script == "cmp_thresholds":
+            module.compare_thresholds(cfg, output_dir=str(tmp_path / "out"))
+        else:
+            module.compare_params(cfg, output_dir=str(tmp_path / "out"))
+    assert not list((tmp_path / "logs").rglob("*.csv"))
+    assert not list((tmp_path / "results").rglob("*.csv"))
+
+
+def test_folds_without_evaluated_respondents_do_not_stop_the_run(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 20)
+    experiment = load_experiment(cfg)
+    result = run_cross_validation(experiment, cfg, adaptive=False)
+    result.logs.loc[result.logs["fold"] == 0, "is_evaluated"] = False
+    metrics = summarize_metrics(experiment, result)
+    evaluated = result.logs[result.logs["fold"] != 0]
+    assert metrics["accuracy_all"] == pytest.approx(evaluated["correct"].mean())
+
+
+def test_recorded_model_parameters_are_those_of_the_fitted_models(cfg, tmp_path, monkeypatch):
+    _use_rows(cfg, tmp_path, 40)
+    cfg["model"]["item_model"] = {
+        "type": "logistic_regression", "params": {"C": 0.5, "tol": 0.001},
+        "param_grid": {"logistic_regression": {"C": [1.0, 2.0]}},
+    }
+    cfg["model"]["overall_model"] = {
+        "type": "random_forest", "params": {"n_estimators": 5},
+        "param_grid": {"random_forest": {"max_depth": [2]}},
+    }
+    built = {"logistic_regression": [], "random_forest": []}
+    original = predictor._build_model
+
+    def spy(model_name, params, random_state):
+        model = original(model_name=model_name, params=params, random_state=random_state)
+        built[model_name].append(model.named_steps["clf"].get_params())
+        return model
+
+    monkeypatch.setattr(predictor, "_build_model", spy)
+    table = _load_script("cmp_params").compare_params(
+        cfg, output_dir=str(tmp_path / "results"), save_user_logs=False
+    )
+
+    assert table["item_param_C"].tolist() == [1.0, 2.0]
+    assert table["overall_param_max_depth"].tolist() == [2, 2]
+    item = [json.loads(v) for v in table["item_params"]]
+    assert item == [{"C": c, "max_iter": 5000, "random_state": 42, "tol": 0.001}
+                    for c in (1.0, 2.0)]
+    assert json.loads(table["overall_params"].iloc[0]) == {
+        "max_depth": 2, "n_estimators": 5, "random_state": 42,
+    }
+    for column, model_type in (("item_params", "logistic_regression"),
+                               ("overall_params", "random_forest")):
+        recorded = {json.dumps(json.loads(v), sort_keys=True) for v in table[column]}
+        fitted = {
+            json.dumps({k: params[k] for k in json.loads(next(iter(recorded)))}, sort_keys=True)
+            for params in built[model_type]
+        }
+        assert fitted == recorded
+
+
+def test_threshold_table_reports_only_the_ri_grid(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 40)
+    cfg["thresholds"].update(RI=0.7, rc_grid=[0.8], ri_grid=[0.5, 0.9])
+    table = _load_script("cmp_thresholds").compare_thresholds(
+        cfg, output_dir=str(tmp_path / "results")
+    )
+    assert not [c for c in table.columns if "over_threshold" in c or c == "RI_THRESHOLD"]
+    assert {"acc_ri0p50", "f1_ri0p50", "cov_ri0p90"} <= set(table.columns)
+    # The saved logs state the RI that their is_confident flags refer to.
+    logs = pd.read_csv(next((tmp_path / "logs").rglob("*.csv")))
+    assert set(logs["RI_THRESHOLD"]) == {0.7}
+    assert (logs["is_confident"] == (logs["confidence"] >= 0.7)).all()
 
 
 @pytest.mark.parametrize("path, value", [

@@ -186,6 +186,8 @@ The framework uses CSV assessment data. Files can be placed anywhere, but the `d
 | | `log_dir` | string | Log output directory |
 | | `timestamped` | bool | Whether to create timestamped log directories |
 
+Omitted or `null` settings use their defaults. Results and logs of earlier runs are never overwritten: a timestamped directory that already exists, for example from a run started in the same second, gets the suffix `_2`, `_3`, ..., and with `timestamped: false` a run stops before simulating if any of its output files exists. Change `filename_suffix` or the output directory to keep several untimestamped runs side by side. This check happens only at the start, so it does not prevent two untimestamped runs started at the same time from writing the same files. Use `timestamped: true` (the default) for the main experiments.
+
 ## Question selection strategies
 
 The following values are supported by `question_selection.strategy`. Mutual-information statistics, where required, are estimated using only the training data in each fold. The respondent's true unanswered values and current ground-truth rubric score are not used for question selection. Only the two Information Gain (IG) strategies condition their scores on available response values: actual responses, adopted imputed values and, for DSA, the previous assessment.
@@ -227,7 +229,18 @@ To report the mean and standard deviation over several random seeds, use `--seed
 python scripts/cmp_strategies.py --mode dsa --include_baseline --seeds 42 43 44 45 46 --jobs 8
 ```
 
-Each seed changes the fold splits, question selection and model seeds; all strategies share the same splits within a seed. Per-seed results are saved in `seed<seed>/`, and `seed_summary_*.csv` contain the mean and standard deviation by skill and overall, as well as paired differences from the random strategy. `--include_baseline` adds full-item assessment (`all_items`) on the same splits, and `seed_summary_loss_*.csv` report the performance loss (baseline minus strategy). The standard deviation describes variation from re-splitting the same data, not from sampling new respondents. Computation times are only comparable with `--jobs 1`.
+Each seed replaces `cv.random_seed` for every strategy and the baseline, so all of them share the same splits within a seed. The seed sets:
+
+- the k-fold splits (with LOO, the splits do not depend on the seed);
+- the respondent-specific random generator of question selection, used only by the `random` strategy;
+- the `random_state` of the item and overall models, which affects random forests (logistic regression with the default solver is deterministic);
+- the masks and model seed of the IG probability models.
+
+With LOO, logistic regression models and a strategy other than `random` and the IG strategies, all seeds therefore give the same result. The standard deviation describes variation from re-splitting the same data and refitting the models, not from sampling new respondents.
+
+Per-seed results are saved in `seed<seed>/`. The `seed_summary_*.csv` files contain, by skill and overall, the mean, the standard deviation (missing for a single seed) and the number of seeds with a defined value (`<metric>_num_seeds`). The overall tables average the skills within each seed first; `seed_summary_overall_by_seed.csv` lists these skill means with the number of skills each is based on, and `<metric>_min_num_skills` in `seed_summary_overall.csv` falls below `num_skills` when a metric is undefined for some skill. Undefined metrics stay empty and are never counted as 0. The `difference_*` tables hold paired differences from the random strategy (strategy minus random) at the same skill and seed. `--include_baseline` adds full-item assessment (`all_items`) on the same splits, and the `loss_*` tables report the performance loss (baseline minus strategy). The summary stops with an error if a strategy is missing or duplicated for any skill and seed, if a metric column is missing, or if a metric holds a value other than a finite number or an empty value.
+
+Computation times (`elapsed_sec`, `avg_response_time`, `avg_selection_time`, `avg_prediction_time`, `fit_time_per_fold` and `selection_preparation_time`) are summarized by skill and overall. Parallel evaluations compete for the same cores, so the times are only comparable between strategies with `--jobs 1`; the `jobs` column records the setting.
 
 All scripts support k-fold and Leave-One-Out (LOO) cross-validation through `cv.method`. Summary metrics are computed once over the respondents of all folds pooled together, for both k-fold and LOO. Fold-level metrics are saved for reference only.
 

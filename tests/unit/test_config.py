@@ -10,7 +10,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from adaptive_self_assessment.simulation.config import CVConfig, load_app_config, load_cv_config
+from adaptive_self_assessment.simulation.config import (
+    CVConfig,
+    OutputSettings,
+    load_app_config,
+    load_cv_config,
+    load_output_settings,
+)
 
 from helpers import CONFIG_PATH, TEMPLATE_PATH, load_yaml
 
@@ -215,3 +221,37 @@ def test_null_required_columns_are_reported_as_missing(cfg):
 def test_columns_must_have_a_single_role(cfg, path, value):
     with pytest.raises(ValueError, match="must be distinct"):
         load_app_config(_set(cfg, path, value))
+
+
+@pytest.mark.parametrize("outputs", [
+    {},
+    {"logging": None, "results": None},
+    {"logging": {key: None for key in ("save_logs", "log_dir", "timestamped")},
+     "results": {key: None for key in (
+         "save_csv", "output_dir", "timestamped", "filename_suffix", "save_fold_results")}},
+])
+def test_omitted_or_null_output_settings_use_the_defaults(outputs):
+    assert load_output_settings(outputs) == OutputSettings()
+    assert OutputSettings() == OutputSettings(
+        save_logs=True, log_dir="outputs/logs", logs_timestamped=True, save_csv=True,
+        output_dir="outputs/results", results_timestamped=True, filename_suffix="",
+        save_fold_results=False,
+    )
+
+
+def test_output_settings_keep_false_and_given_values():
+    settings = load_output_settings({
+        "logging": {"save_logs": False, "log_dir": "l", "timestamped": False},
+        "results": {"save_csv": False, "output_dir": "o", "timestamped": False,
+                    "filename_suffix": " run1 ", "save_fold_results": True},
+    })
+    assert settings == OutputSettings(
+        save_logs=False, log_dir="l", logs_timestamped=False, save_csv=False,
+        output_dir="o", results_timestamped=False, filename_suffix="run1",
+        save_fold_results=True,
+    )
+
+
+def test_output_settings_of_the_wrong_type_are_rejected():
+    with pytest.raises(ValueError, match="results.save_csv must be a boolean"):
+        load_output_settings({"results": {"save_csv": "false"}})

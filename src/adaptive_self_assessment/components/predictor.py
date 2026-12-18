@@ -80,6 +80,36 @@ def _get_model_config(cfg: Dict[str, Any], kind: str) -> Tuple[str, Dict[str, An
     return model_type, params
 
 
+def estimator_params(model_name: str, params: Dict[str, Any], random_state: int = 42) -> Dict[str, Any]:
+    """
+    Return the parameters passed to the estimator of a model.
+
+    The fixed settings of this module (max_iter or n_estimators and random_state)
+    are overridden by the configured parameters. Defaults inside scikit-learn are
+    not included.
+    Parameters:
+    ----------
+        model_name: str
+            model type (e.g., "logistic_regression")
+        params: Dict[str, Any]
+            model parameter settings
+        random_state: int
+            random seed
+    Returns:
+    -------
+        estimator_params: Dict[str, Any]
+            parameters passed to the estimator constructor
+    """
+    if model_name == "logistic_regression":
+        base_params = {"max_iter": 5000, "random_state": random_state}
+    elif model_name == "random_forest":
+        base_params = {"n_estimators": 100, "random_state": random_state}
+    else:
+        raise ValueError(f"Unsupported model_name: {model_name}")
+    base_params.update(params) # override parameters
+    return base_params
+
+
 def _build_model(model_name: str, params: Dict[str, Any], random_state: int = 42) -> BaseEstimator:
     """
     Build an estimator pipeline from the model name and parameters.
@@ -96,28 +126,12 @@ def _build_model(model_name: str, params: Dict[str, Any], random_state: int = 42
         model: BaseEstimator
             constructed model pipeline
     """
-
+    clf_params = estimator_params(model_name, params, random_state)
     if model_name == "logistic_regression":
-        base_params = {
-            "max_iter": 5000,
-            "random_state": random_state,
-        }
-        base_params.update(params) # override parameters
-
-        clf = LogisticRegression(**base_params)
+        clf = LogisticRegression(**clf_params)
         return Pipeline([("scaler", StandardScaler()), ("clf", clf)])
-
-    if model_name == "random_forest":
-        base_params = {
-            "n_estimators": 100,
-            "random_state": random_state,
-        }
-        base_params.update(params) # override parameters
-
-        clf = RandomForestClassifier(**base_params)
-        return Pipeline([("clf", clf)])
-
-    raise ValueError(f"Unsupported model_name: {model_name}")
+    clf = RandomForestClassifier(**clf_params)
+    return Pipeline([("clf", clf)])
 
 
 def _predict_with_model(

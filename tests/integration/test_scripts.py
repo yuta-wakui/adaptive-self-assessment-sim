@@ -136,3 +136,81 @@ def test_apply_mode_records_the_mode_without_modifying_the_input(cfg):
     assert apply_mode({**cfg, "mode": "ssa"}, "ssa")["mode"] == "ssa"
     with pytest.raises(ValueError, match="records mode 'dsa'"):
         apply_mode({**cfg, "mode": "dsa"}, "ssa")
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_null_output_sections_use_the_defaults(script, cfg, tmp_path):
+    # null must not turn into False (bool(None)) or a directory named "None".
+    cfg.update(logging=None, results=None)
+    cfg["thresholds"].update(rc_grid=None, ri_grid=None)
+    result = _run(script, cfg, tmp_path, mode="ssa")
+    assert result.returncode == 0, result.stderr
+    assert list((tmp_path / "outputs" / "logs" / "ssa").rglob("*.csv"))
+    assert not list(tmp_path.rglob("None"))
+    if script.startswith("run_"):
+        assert list((tmp_path / "outputs" / "results" / "ssa").rglob("*_results_*.csv"))
+
+
+def test_false_output_settings_disable_the_outputs(cfg, tmp_path):
+    cfg["results"].update(save_csv=False, save_fold_results=False)
+    cfg["logging"]["save_logs"] = False
+    result = _run("run_adaptive_sim", cfg, tmp_path, mode="ssa")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "results").exists()
+    assert not (tmp_path / "logs").exists()
+
+
+@pytest.mark.parametrize("script", ["run_adaptive_sim", "run_non_adaptive_sim"])
+def test_cv_seed_is_recorded_in_every_output(script, cfg, tmp_path):
+    cfg["cv"]["random_seed"] = 7
+    cfg["results"]["save_fold_results"] = True
+    result = _run(script, cfg, tmp_path, mode="ssa")
+    assert result.returncode == 0, result.stderr
+    (summary,) = [p for p in tmp_path.rglob("*_results_*.csv") if "_fold_" not in p.name]
+    (folds,) = tmp_path.rglob("*_fold_results_*.csv")
+    (logs,) = tmp_path.rglob("*_user_logs_*.csv")
+    for path in (summary, folds, logs):
+        assert set(pd.read_csv(path)["cv_seed"]) == {7}, path
+
+
+def _saved_outputs(tmp_path):
+    return {
+        path: path.read_bytes()
+        for directory in ("results", "logs")
+        for path in (tmp_path / directory).rglob("*") if path.is_file()
+    }
+
+
+@pytest.mark.parametrize("script", ["run_adaptive_sim", "run_non_adaptive_sim"])
+def test_untimestamped_outputs_are_never_overwritten(script, cfg, tmp_path):
+    cfg["results"]["timestamped"] = False
+    cfg["logging"]["timestamped"] = False
+    assert _run(script, cfg, tmp_path, mode="ssa").returncode == 0
+    outputs = _saved_outputs(tmp_path)
+    assert outputs
+
+    # Another skill and strategy with the same output names stop before running.
+    cfg["data"]["common"]["skill_name"] = "other"
+    cfg["question_selection"]["strategy"] = "rubric_based_maxrev"
+    second = _run(script, cfg, tmp_path, mode="ssa")
+    assert second.returncode != 0
+    assert "would be overwritten" in second.stderr
+    assert "---- " not in second.stdout
+    assert _saved_outputs(tmp_path) == outputs
+
+    cfg["results"]["filename_suffix"] = "other"
+    third = _run(script, cfg, tmp_path, mode="ssa")
+    assert third.returncode == 0, third.stderr
+
+
+@pytest.mark.parametrize("script", ["cmp_thresholds", "cmp_params", "cmp_strategies"])
+def test_untimestamped_comparison_logs_are_never_overwritten(script, cfg, tmp_path):
+    cfg["logging"]["timestamped"] = False
+    assert _run(script, cfg, tmp_path, mode="ssa").returncode == 0
+    logs = {p: p.read_bytes() for p in (tmp_path / "logs").rglob("*.csv")}
+    assert logs
+
+    second = _run(script, cfg, tmp_path, mode="ssa")
+    assert second.returncode != 0
+    assert "would be overwritten" in second.stderr
+    assert {p: p.read_bytes() for p in (tmp_path / "logs").rglob("*.csv")} == logs

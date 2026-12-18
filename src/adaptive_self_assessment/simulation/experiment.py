@@ -10,10 +10,12 @@ import platform
 import subprocess
 import warnings
 from dataclasses import dataclass
+from datetime import datetime
 from functools import lru_cache
 from importlib import metadata
+from itertools import count
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -31,6 +33,7 @@ from adaptive_self_assessment.simulation.config import (
 from adaptive_self_assessment.simulation.metrics import (
     summarize_ig_diagnostics,
     summarize_log_stats,
+    select_evaluated,
     summarize_prediction_metrics,
 )
 from adaptive_self_assessment.simulation.non_adaptive_dsa import (
@@ -272,6 +275,7 @@ def run_cross_validation(
         fold_results.append({
             **result,
             "fold": fold,
+            "cv_seed": experiment.app.cv.random_seed,
             "mode": experiment.mode,
             "csv_path": experiment.input_path,
         })
@@ -304,7 +308,22 @@ def summarize_metrics(experiment: Experiment, result: CVResult) -> Dict[str, Any
         Question counts, imputation accuracy, prediction metrics as fractions and
         computation times. Times cover every test respondent, including those
         excluded from the metrics; model fitting is the mean total per fold.
+
+    Raises
+    ------
+    ValueError
+        If no test respondent of any fold could be evaluated, because all of them
+        belong to overall score classes removed from the training data. A run
+        without confident predictions is a valid result and is not an error.
     """
+    if select_evaluated(result.logs).empty:
+        app = experiment.app
+        raise ValueError(
+            f"No test respondent can be evaluated for {experiment.mode} skill "
+            f"'{app.common_data.skill_name}' (cv seed {app.cv.random_seed}): all "
+            f"{len(result.logs)} test respondents belong to overall score classes "
+            "removed from the training data by the minimum class ratio."
+        )
     values = {
         **summarize_prediction_metrics(result.logs),
         **summarize_log_stats(result.logs, total_questions=experiment.num_items),
@@ -394,12 +413,78 @@ def save_run_config(cfg: Dict[str, Any], directory: str, filename: str) -> str:
         Path to the saved configuration, which can be passed back to the scripts.
     """
     os.makedirs(directory, exist_ok=True)
-    path = os.path.join(directory, filename)
+    path, environment_path = run_config_paths(directory, filename)
     with open(path, "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, sort_keys=False, allow_unicode=True)
-    environment_path = f"{os.path.splitext(path)[0]}_environment.json"
     with open(environment_path, "w", encoding="utf-8") as f:
         json.dump(_environment(), f, indent=2)
         f.write("\n")
     print(f"Saved run config to: {path}")
     return path
+
+
+def reserve_run_id(parents: Iterable[str]) -> str:
+    """Create a new timestamped run directory under each parent directory.
+
+    The run ID is the current time to the second. If a directory of that name
+    already exists under any parent, for example because another run started in
+    the same second, "_2", "_3", ... is appended, so earlier results are never
+    written to.
+
+    Parameters
+    ----------
+    parents : Iterable[str]
+        Directories that will contain the run directory.
+
+    Returns
+    -------
+    str
+        Run ID, the name of the created directories.
+    """
+    parents = list(dict.fromkeys(parents))
+    base = datetime.now().strftime("%Y%m%d_%H%M%S")
+    for n in count(1):
+        run_id = base if n == 1 else f"{base}_{n}"
+        created: List[str] = []
+        try:
+            for parent in parents:
+                os.makedirs(parent, exist_ok=True)
+                path = os.path.join(parent, run_id)
+                os.mkdir(path)
+                created.append(path)
+            return run_id
+        except FileExistsError:
+            for path in created:
+                os.rmdir(path)
+    raise AssertionError("unreachable")
+
+
+def require_new_files(paths: Iterable[str]) -> None:
+    """Refuse to start a run that would overwrite existing outputs.
+
+    The check runs once before the simulation. It does not lock the files, so
+    two untimestamped runs started at the same time can still write the same
+    outputs; timestamped run directories (reserve_run_id) avoid this.
+
+    Parameters
+    ----------
+    paths : Iterable[str]
+        Every file the run will write.
+
+    Raises
+    ------
+    FileExistsError
+        If any of the files exists.
+    """
+    existing = sorted(path for path in set(paths) if os.path.exists(path))
+    if existing:
+        raise FileExistsError(
+            f"Outputs of an earlier run would be overwritten: {existing}. Enable "
+            "timestamped outputs, or change the output directory or filename_suffix."
+        )
+
+
+def run_config_paths(directory: str, filename: str) -> List[str]:
+    """Return the files written by save_run_config."""
+    path = os.path.join(directory, filename)
+    return [path, f"{os.path.splitext(path)[0]}_environment.json"]

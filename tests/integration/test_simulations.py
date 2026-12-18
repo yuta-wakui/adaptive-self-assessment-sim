@@ -279,3 +279,32 @@ def test_a_single_overall_class_stops_before_model_fitting(
                rf"training rows: 20\)")
     with pytest.raises(ValueError, match=message):
         getattr(module, name)(train, test, cfg, fold=3)
+
+
+@pytest.mark.parametrize("mode, module, name, strategy", [
+    (mode, module, name, strategy)
+    for mode, sims in SIMULATIONS.items() for module, name in sims
+    for strategy in (["random"] if "non_adaptive" in name else ["random", "rubric_based_ig"])
+])
+def test_a_fold_without_evaluated_respondents_still_runs(mode, module, name, strategy):
+    cfg = load_config()
+    cfg["mode"] = mode
+    cfg["question_selection"]["strategy"] = strategy
+    data = cfg["data"][mode]
+    target = data["overall_col" if mode == "ssa" else "current_overall_col"]
+    df = pd.read_csv(data["input_path"])
+    # The test respondents all belong to a class with one training respondent,
+    # which the minimum class ratio removes.
+    rare = df[target].value_counts().idxmax()
+    in_rare = df[df[target] == rare]
+    train = pd.concat([df[df[target] != rare].head(60), in_rare.head(1)])
+    cfg["data"]["common"]["min_class_ratio"] = 2.5 / len(train)
+
+    result, logs = getattr(module, name)(train, in_rare.iloc[1:4], cfg, fold=0)
+
+    assert result["num_test_evaluated"] == 0
+    assert result["num_test_excluded"] == 3
+    assert not logs["is_evaluated"].any()
+    for metric in ("accuracy_all", "f1_macro_all", "coverage_over_threshold",
+                   "pooled_complement_accuracy", "reduction_rate"):
+        assert result[metric] is None, metric

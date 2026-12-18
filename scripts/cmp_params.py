@@ -6,17 +6,20 @@ Licensed under the MIT License.
 
 import argparse
 import copy
+import json
 import os
-from datetime import datetime
 from itertools import product
 from typing import Any, Dict, List
 
 import pandas as pd
 
-from adaptive_self_assessment.simulation.config import MODES, apply_mode
+from adaptive_self_assessment.components.predictor import estimator_params
+from adaptive_self_assessment.simulation.config import MODES, apply_mode, load_output_settings
 from adaptive_self_assessment.simulation.experiment import (
     load_config,
     load_experiment,
+    require_new_files,
+    reserve_run_id,
     run_cross_validation,
     save_run_config,
     summarize_diagnostics,
@@ -64,6 +67,10 @@ def compare_params(
 
     Question selection and IG model settings remain fixed. Metrics and IG
     diagnostics pool the respondents of all folds, for both k-fold and LOO.
+    item_params and overall_params record, as JSON, the parameters passed to the
+    estimators: the fixed settings of the predictor, overridden by the configured
+    params, overridden by the grid values. Defaults inside scikit-learn are not
+    included.
 
     Parameters
     ----------
@@ -87,41 +94,46 @@ def compare_params(
     RI_THRESHOLD = app.thresholds.ri
 
     # ---- model ----
-    model_cfg = cfg.get("model", {})
-    item_cfg = model_cfg.get("item_model", {})
-    overall_cfg = model_cfg.get("overall_model", {})
+    # Omitted or null sections use the defaults validated by load_experiment.
+    model_cfg = cfg.get("model") or {}
+    item_cfg = model_cfg.get("item_model") or {}
+    overall_cfg = model_cfg.get("overall_model") or {}
     item_type = app.item_model.type
     overall_type = app.overall_model.type
 
-    item_params_base = item_cfg.get("params", {}) or {}
-    overall_params_base = overall_cfg.get("params", {}) or {}
+    item_params_base = app.item_model.params
+    overall_params_base = app.overall_model.params
 
-    item_params_grid_all = item_cfg.get("param_grid", {}) or {}
-    overall_params_grid_all = overall_cfg.get("param_grid", {}) or {}
-
-    item_grid = (item_params_grid_all.get(item_type, {}) or {}) if isinstance(item_params_grid_all, dict) else {}
-    overall_grid = (overall_params_grid_all.get(overall_type, {}) or {}) if isinstance(overall_params_grid_all, dict) else {}
+    item_grid = (item_cfg.get("param_grid") or {}).get(item_type) or {}
+    overall_grid = (overall_cfg.get("param_grid") or {}).get(overall_type) or {}
 
     item_param_combos = _expand_grid(item_grid)
     overall_param_combos = _expand_grid(overall_grid)
 
-    # ---- logging ----
-    logging_cfg = cfg.get("logging", {})
-    save_logs = bool(logging_cfg.get("save_logs", True))
-    base_log_dir = logging_cfg.get("log_dir", "outputs/logs")
-    timestamped = bool(logging_cfg.get("timestamped", True))
-
-    # ---- output base ----
-    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
-    out_base = os.path.join(output_dir, mode, run_id)
-    os.makedirs(out_base, exist_ok=True)
-    save_run_config(cfg, out_base, f"{mode}_params_comparison_config.yaml")
-
-    comparison_rows: List[Dict[str, Any]] = []
-
     total_combos = len(item_param_combos) * len(overall_param_combos)
     if total_combos == 0:
         raise ValueError("Parameter grids must contain at least one combination.")
+
+    # ---- outputs ----
+    # Fix the output paths and refuse to overwrite earlier results before running.
+    out = load_output_settings(cfg)
+    save_logs = save_user_logs and out.save_logs
+    log_dir = os.path.join(out.log_dir, mode, "user_logs_params")
+    run_id = reserve_run_id(
+        [os.path.join(output_dir, mode)]
+        + ([log_dir] if save_logs and out.logs_timestamped else [])
+    )
+    out_base = os.path.join(output_dir, mode, run_id)
+    log_subdir = os.path.join(log_dir, run_id) if out.logs_timestamped else log_dir
+    log_paths = [
+        os.path.join(log_subdir, f"{mode}_user_logs_combo{n:03d}.csv")
+        for n in range(1, total_combos + 1)
+    ]
+    if save_logs:
+        require_new_files(log_paths)
+    save_run_config(cfg, out_base, f"{mode}_params_comparison_config.yaml")
+
+    comparison_rows: List[Dict[str, Any]] = []
     combo_no = 0
 
     for item_var in item_param_combos:
@@ -130,10 +142,10 @@ def compare_params(
             # Build the configuration for this combination.
             cfg_g = copy.deepcopy(cfg)
 
-            # set model params
-            cfg_g.setdefault("model", {})
-            cfg_g["model"].setdefault("item_model", {})
-            cfg_g["model"].setdefault("overall_model", {})
+            # set model params (sections may be omitted or null)
+            cfg_g["model"] = cfg_g.get("model") or {}
+            for kind in ("item_model", "overall_model"):
+                cfg_g["model"][kind] = cfg_g["model"].get(kind) or {}
 
             cfg_g["model"]["item_model"]["type"] = item_type
             cfg_g["model"]["overall_model"]["type"] = overall_type
@@ -168,8 +180,12 @@ def compare_params(
                 "combo_no": combo_no,
                 "item_type": item_type,
                 "overall_type": overall_type,
-                "item_params": str(item_var),
-                "overall_params": str(overall_var),
+                "item_params": json.dumps(estimator_params(
+                    item_type, cfg_g["model"]["item_model"]["params"], app.cv.random_seed
+                ), sort_keys=True),
+                "overall_params": json.dumps(estimator_params(
+                    overall_type, cfg_g["model"]["overall_model"]["params"], app.cv.random_seed
+                ), sort_keys=True),
                 **summarize_metrics(experiment, result),
                 **summarize_diagnostics(result, selector_strategy),
                 **summarize_fold_totals(result.folds),
@@ -183,15 +199,10 @@ def compare_params(
 
             comparison_rows.append(row)
 
-            if save_user_logs and save_logs:
-                log_subdir = os.path.join(base_log_dir, mode, "user_logs_params")
-                if timestamped:
-                    log_subdir = os.path.join(log_subdir, run_id)
+            if save_logs:
                 os.makedirs(log_subdir, exist_ok=True)
-
-                log_name = f"{mode}_user_logs_combo{combo_no:03d}.csv"
-                logs_all_df.to_csv(os.path.join(log_subdir, log_name), index=False)
-                print(f"Saved user logs: {os.path.join(log_subdir, log_name)}")
+                logs_all_df.to_csv(log_paths[combo_no - 1], index=False)
+                print(f"Saved user logs: {log_paths[combo_no - 1]}")
 
     comparison_df = pd.DataFrame(comparison_rows)
     comp_path = os.path.join(out_base, f"{mode}_params_comparison.csv")

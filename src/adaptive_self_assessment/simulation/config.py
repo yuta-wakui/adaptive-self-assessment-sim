@@ -215,6 +215,45 @@ def validate_output_settings(cfg: Dict[str, Any]) -> None:
         for key, kind in types.items():
             _optional(node, key, None, kind, section)
 
+@dataclass(frozen=True)
+class OutputSettings:
+    """Where and how the scripts save results, respondent logs and configurations."""
+    save_logs: bool = True
+    log_dir: str = "outputs/logs"
+    logs_timestamped: bool = True
+    save_csv: bool = True
+    output_dir: str = "outputs/results"
+    results_timestamped: bool = True
+    filename_suffix: str = ""
+    save_fold_results: bool = False
+
+def load_output_settings(cfg: Dict[str, Any]) -> OutputSettings:
+    """Return the output settings, using the defaults only for omitted or null values.
+
+    Raises
+    ------
+    ValueError
+        If a setting has the wrong type.
+    """
+    validate_output_settings(cfg)
+    logging = cfg.get("logging") or {}
+    results = cfg.get("results") or {}
+    default = OutputSettings()
+
+    def get(section: Dict[str, Any], key: str, value: Any) -> Any:
+        return value if section.get(key) is None else section[key]
+
+    return OutputSettings(
+        save_logs=get(logging, "save_logs", default.save_logs),
+        log_dir=get(logging, "log_dir", default.log_dir),
+        logs_timestamped=get(logging, "timestamped", default.logs_timestamped),
+        save_csv=get(results, "save_csv", default.save_csv),
+        output_dir=get(results, "output_dir", default.output_dir),
+        results_timestamped=get(results, "timestamped", default.results_timestamped),
+        filename_suffix=get(results, "filename_suffix", default.filename_suffix).strip(),
+        save_fold_results=get(results, "save_fold_results", default.save_fold_results),
+    )
+
 def _load_min_class_ratio(common: Dict[str, Any]) -> Optional[float]:
     """Return the minimum class proportion, or None if it is not configured."""
     value = common.get("min_class_ratio")
