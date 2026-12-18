@@ -72,8 +72,12 @@ def run_case(worktree, cfg, case_dir):
     env = os.environ.copy()
     # Explicitly select the revision's package, not the editable installation.
     env["PYTHONPATH"] = str(worktree / "src")
-    cmd = [sys.executable, str(worktree / "scripts/run_adaptive_sim.py"),
-           "--config", str(config_path)]
+    script = worktree / "scripts/run_adaptive_sim.py"
+    cmd = [sys.executable, str(script), "--config", str(config_path)]
+    # Later revisions take the mode on the command line; the configuration also
+    # records it for earlier revisions.
+    if '"--mode"' in script.read_text(encoding="utf-8"):
+        cmd += ["--mode", cfg["mode"]]
     with (case_dir / "run.log").open("w", encoding="utf-8") as log:
         result = subprocess.run(cmd, cwd=worktree, env=env, stdout=log,
                                 stderr=subprocess.STDOUT)

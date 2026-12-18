@@ -138,7 +138,9 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
         If the configuration, the mode, the data path or the label is invalid.
     """
     app = load_app_config(cfg)
-    mode = str(cfg.get("mode", "ssa")).lower()
+    if "mode" not in cfg:
+        raise ValueError("The execution mode is not set; pass --mode ssa or --mode dsa.")
+    mode = str(cfg["mode"]).lower()
     if mode not in MODES:
         raise ValueError(f"Unsupported mode: {mode} (expected one of {MODES})")
 

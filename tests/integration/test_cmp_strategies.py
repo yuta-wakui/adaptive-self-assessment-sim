@@ -28,7 +28,6 @@ spec.loader.exec_module(cmp_strategies)
 
 def _config(tmp_path, skill):
     cfg = yaml.safe_load((ROOT / "configs/config.yaml").read_text(encoding="utf-8"))
-    cfg["mode"] = "ssa"
     cfg["data"]["common"]["skill_name"] = skill
     data = cfg["data"]["ssa"]
     # Ten respondents per overall score keep the repeated runs short.
@@ -43,7 +42,7 @@ def _config(tmp_path, skill):
 
 
 def _run(configs, outdir, *args):
-    cmd = [sys.executable, str(SCRIPT), "--configs", *configs, "--outdir", str(outdir),
+    cmd = [sys.executable, str(SCRIPT), "--mode", "ssa", "--configs", *configs, "--outdir", str(outdir),
            "--strategies", "random", "rubric_based_maxrev", *args]
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     result = subprocess.run(cmd, env=env, capture_output=True, text=True)
@@ -108,7 +107,8 @@ def test_baseline_matches_the_non_adaptive_script(tmp_path):
     cfg["results"]["output_dir"] = str(tmp_path / "n")
     Path(config).write_text(yaml.safe_dump(cfg), encoding="utf-8")
     subprocess.run(
-        [sys.executable, str(ROOT / "scripts/run_non_adaptive_sim.py"), "--config", config],
+        [sys.executable, str(ROOT / "scripts/run_non_adaptive_sim.py"), "--config", config,
+         "--mode", "ssa"],
         env={**os.environ, "PYTHONPATH": str(ROOT / "src")}, check=True, capture_output=True,
     )
     (path,) = (tmp_path / "n").rglob("non_adaptive_ssa_results_*.csv")
@@ -177,11 +177,11 @@ def test_summary_uses_paired_differences():
 def test_invalid_arguments_are_rejected(tmp_path, kwargs, message):
     with pytest.raises(ValueError, match=message):
         cmp_strategies.compare_strategies_across_skills(
-            [_config(tmp_path, "a")], output_dir=str(tmp_path / "o"), **kwargs
+            [_config(tmp_path, "a")], "ssa", output_dir=str(tmp_path / "o"), **kwargs
         )
 
 
 def test_duplicate_skills_are_rejected_before_running(tmp_path):
     path = _config(tmp_path, "a")
     with pytest.raises(ValueError, match="must appear once"):
-        cmp_strategies.compare_strategies_across_skills([path, path], output_dir=str(tmp_path / "o"))
+        cmp_strategies.compare_strategies_across_skills([path, path], "ssa", output_dir=str(tmp_path / "o"))

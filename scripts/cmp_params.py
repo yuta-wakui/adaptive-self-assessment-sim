@@ -13,7 +13,7 @@ from typing import Any, Dict, List
 
 import pandas as pd
 
-from adaptive_self_assessment.simulation.config import MODES, override_mode
+from adaptive_self_assessment.simulation.config import MODES, apply_mode
 from adaptive_self_assessment.simulation.experiment import (
     load_config,
     load_experiment,
@@ -205,14 +205,14 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--config", required=True, help="Path to config.yaml")
     p.add_argument(
-        "--mode", choices=MODES, default=None,
-        help="Execution mode, overriding the config file",
+        "--mode", choices=MODES, required=True,
+        help="Execution mode: ssa (single) or dsa (dual self-assessment)",
     )
     p.add_argument("--outdir", default="outputs/results/cmp_params")
     p.add_argument("--no_user_logs", action="store_true")
     args = p.parse_args()
 
-    cfg = override_mode(load_config(args.config), args.mode)
+    cfg = apply_mode(load_config(args.config), args.mode)
     compare_params(
         cfg=cfg,
         output_dir=args.outdir,

@@ -9,7 +9,7 @@ The framework selects checklist items, sequentially imputes unanswered items usi
 Run a simulation using the included sample data:
 
 ```bash
-python scripts/run_adaptive_sim.py --config configs/config.yaml
+python scripts/run_adaptive_sim.py --mode dsa --config configs/config.yaml
 ```
 
 Example output:
@@ -106,7 +106,7 @@ To restrict the evaluation to sufficiently frequent score classes, set `data.com
 ### 2. Run adaptive self-assessment
 
 ```bash
-python scripts/run_adaptive_sim.py --config configs/config.yaml
+python scripts/run_adaptive_sim.py --mode dsa --config configs/config.yaml
 ```
 
 The simulation performs cross-validation and prints the results to the console. Example:
@@ -121,16 +121,18 @@ f1_macro_all: 0.4937
 
 Results and user logs are saved under `outputs/results/` and `outputs/logs/`, respectively, when enabled. The configuration actually used is saved as YAML next to the results and can be passed back to `--config`. The Git commit and library versions are saved alongside it as `*_environment.json`.
 
-Use `--mode ssa` or `--mode dsa` to override the mode in the configuration file. All simulation and comparison scripts accept this option:
+Every simulation and comparison script requires `--mode ssa` (single self-assessment) or `--mode dsa` (dual self-assessment). Configuration files contain the data settings of both modes, so the same file serves both:
 
 ```bash
-python scripts/run_adaptive_sim.py --config configs/config.yaml --mode ssa
+python scripts/run_adaptive_sim.py --mode ssa --config configs/config.yaml
 ```
+
+The saved configuration records the mode. When it is passed back to `--config`, `--mode` must match it.
 
 ### 3. Run the non-adaptive baseline
 
 ```bash
-python scripts/run_non_adaptive_sim.py --config configs/config.yaml
+python scripts/run_non_adaptive_sim.py --mode dsa --config configs/config.yaml
 ```
 
 The baseline evaluates prediction performance using all checklist responses. Example:
@@ -152,7 +154,6 @@ The framework uses CSV assessment data. Files can be placed anywhere, but the `d
 
 | Section | Parameter | Type | Description |
 | --- | --- | --- | --- |
-| Root | `mode` | string | `ssa`: single-session data; `dsa`: two-session data |
 | `data.common` | `skill_name` | string | Target skill name used in logs and outputs |
 | | `id_col` | string | Respondent identifier column |
 | | `ignore_items` | list[string] | Optional columns excluded from evaluation |
@@ -209,13 +210,13 @@ IG scores are expressed in bits and use dedicated logistic regression models fit
 Use the dedicated comparison script to evaluate all implemented question selection strategies under the same dataset, cross-validation splits, model settings, confidence thresholds, and random seed:
 
 ```bash
-python scripts/cmp_strategies.py --configs configs/config.yaml
+python scripts/cmp_strategies.py --mode dsa --configs configs/config.yaml
 ```
 
 To compare only selected strategies, use `--strategies`:
 
 ```bash
-python scripts/cmp_strategies.py --configs configs/config.yaml --strategies random rubric_based_maxrev rubric_based_mrmr
+python scripts/cmp_strategies.py --mode dsa --configs configs/config.yaml --strategies random rubric_based_maxrev rubric_based_mrmr
 ```
 
 Multiple skill configurations can be supplied to `--configs`. The script saves per-skill and combined comparison tables under `outputs/results/cmp_strategies/<timestamp>/`, with one row per skill and strategy in the combined table. Respondent-level logs are saved under `outputs/logs/<mode>/user_logs_strategies/` by default, subject to the logging configuration. Use `--no_user_logs` to disable them.
@@ -223,7 +224,7 @@ Multiple skill configurations can be supplied to `--configs`. The script saves p
 To report the mean and standard deviation over several random seeds, use `--seeds`. Use `--jobs` to run evaluations in parallel:
 
 ```bash
-python scripts/cmp_strategies.py --include_baseline --seeds 42 43 44 45 46 --jobs 8
+python scripts/cmp_strategies.py --mode dsa --include_baseline --seeds 42 43 44 45 46 --jobs 8
 ```
 
 Each seed changes the fold splits, question selection and model seeds; all strategies share the same splits within a seed. Per-seed results are saved in `seed<seed>/`, and `seed_summary_*.csv` contain the mean and standard deviation by skill and overall, as well as paired differences from the random strategy. `--include_baseline` adds full-item assessment (`all_items`) on the same splits, and `seed_summary_loss_*.csv` report the performance loss (baseline minus strategy). The standard deviation describes variation from re-splitting the same data, not from sampling new respondents. Computation times are only comparable with `--jobs 1`.
@@ -235,7 +236,7 @@ All scripts support k-fold and Leave-One-Out (LOO) cross-validation through `cv.
 `scripts/cmp_thresholds.py` evaluates the thresholds in `thresholds.rc_grid` and `thresholds.ri_grid`:
 
 ```bash
-python scripts/cmp_thresholds.py --config configs/config.yaml
+python scripts/cmp_thresholds.py --mode dsa --config configs/config.yaml
 ```
 
 The columns `acc_ri*`, `f1_ri*`, and `cov_ri*` recompute `accuracy_over_threshold`, `f1_macro_over_threshold`, and `coverage_over_threshold` at each RI value. Like all summary metrics, they are fractions computed over the respondents of all folds pooled together.

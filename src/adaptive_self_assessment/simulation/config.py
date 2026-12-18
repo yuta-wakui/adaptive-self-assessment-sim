@@ -429,28 +429,35 @@ def load_app_config(cfg: Dict[str, Any]) -> AppConfig:
 
 MODES = ("ssa", "dsa")
 
-def override_mode(cfg: Dict[str, Any], mode: Optional[str]) -> Dict[str, Any]:
-    """Return the configuration with the execution mode replaced.
+def apply_mode(cfg: Dict[str, Any], mode: str) -> Dict[str, Any]:
+    """Return the configuration with the execution mode chosen for a run.
+
+    Configuration files do not set the mode; it is given on the command line.
+    A saved run configuration records its mode, which must then match.
 
     Parameters
     ----------
     cfg : Dict[str, Any]
         Application configuration. It is not modified.
-    mode : Optional[str]
-        "ssa" or "dsa", or None to keep the configured mode.
+    mode : str
+        "ssa" or "dsa".
 
     Returns
     -------
     Dict[str, Any]
-        Configuration used for the run.
+        Configuration used for the run, with its mode recorded.
 
     Raises
     ------
     ValueError
-        If the mode is not supported.
+        If the mode is not supported or differs from the recorded mode.
     """
-    if mode is None:
-        return cfg
     if mode not in MODES:
         raise ValueError(f"Unsupported mode: {mode} (expected one of {MODES})")
+    recorded = cfg.get("mode")
+    if recorded is not None and str(recorded).lower() != mode:
+        raise ValueError(
+            f"The configuration records mode '{recorded}', which differs from the "
+            f"requested mode '{mode}'."
+        )
     return {**cfg, "mode": mode}

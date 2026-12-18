@@ -14,7 +14,7 @@ from typing import Any, Dict, Optional, Tuple
 import pandas as pd
 
 from adaptive_self_assessment.components.selector import IG_STRATEGIES
-from adaptive_self_assessment.simulation.config import MODES, override_mode
+from adaptive_self_assessment.simulation.config import MODES, apply_mode
 from adaptive_self_assessment.simulation.experiment import (
     load_config,
     load_experiment,
@@ -37,15 +37,15 @@ def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
     p.add_argument("--config", type=str, required=True, help="Path to the config file")
     p.add_argument(
-        "--mode", choices=MODES, default=None,
-        help="Execution mode, overriding the config file",
+        "--mode", choices=MODES, required=True,
+        help="Execution mode: ssa (single) or dsa (dual self-assessment)",
     )
     return p.parse_args()
 
 
 def run_simulations(
     config_path: str,
-    mode_override: Optional[str] = None,
+    mode: str,
 ) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
     """Run cross-validated adaptive self-assessment simulations.
 
@@ -53,8 +53,8 @@ def run_simulations(
     ----------
     config_path : str
         Path to the YAML configuration file.
-    mode_override : Optional[str]
-        Execution mode ("ssa" or "dsa") replacing the configured mode.
+    mode : str
+        Execution mode ("ssa" or "dsa").
 
     Returns
     -------
@@ -64,7 +64,7 @@ def run_simulations(
         Combined respondent logs if log saving is enabled, otherwise None.
     """
     # load config
-    cfg = override_mode(load_config(config_path), mode_override)
+    cfg = apply_mode(load_config(config_path), mode)
     experiment = load_experiment(cfg)
     app, mode = experiment.app, experiment.mode
 
@@ -217,4 +217,4 @@ def run_simulations(
 
 if __name__ == "__main__":
     args = _parse_args()
-    run_simulations(config_path=args.config, mode_override=args.mode)
+    run_simulations(config_path=args.config, mode=args.mode)

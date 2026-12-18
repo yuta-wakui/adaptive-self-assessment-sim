@@ -19,7 +19,7 @@ from adaptive_self_assessment.components.selector import SelectionStrategy
 from adaptive_self_assessment.simulation.config import (
     MODES,
     load_app_config,
-    override_mode,
+    apply_mode,
 )
 from adaptive_self_assessment.simulation.experiment import (
     load_config,
@@ -243,10 +243,10 @@ def summarize_seeds(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
 
 def compare_strategies_across_skills(
     config_paths: List[str],
+    mode: str,
     strategies: Optional[List[str]] = None,
     output_dir: str = "outputs/results/cmp_strategies",
     save_user_logs: bool = True,
-    mode: Optional[str] = None,
     seeds: Optional[List[int]] = None,
     jobs: int = 1,
     include_baseline: bool = False,
@@ -261,14 +261,14 @@ def compare_strategies_across_skills(
     ----------
     config_paths : List[str]
         Paths to the skill configuration files to compare
+    mode : str
+        Execution mode ("ssa" or "dsa") applied to every skill
     strategies : Optional[List[str]]
         Strategies to compare (default: all implemented strategies)
     output_dir : str
         Base output directory for the comparison CSV
     save_user_logs : bool
         Whether to save a user-log CSV per skill-strategy pair
-    mode : Optional[str]
-        Execution mode applied to every skill, replacing the configured modes
     seeds : Optional[List[int]]
         Random seeds replacing cv.random_seed. Results are kept per seed and
         summarized across seeds (default: the configured seed only)
@@ -297,19 +297,16 @@ def compare_strategies_across_skills(
     out_base = os.path.join(output_dir, run_id)
 
     # Validate every configuration before starting a potentially long run.
-    base_cfgs = [(path, override_mode(load_config(path), mode)) for path in config_paths]
+    base_cfgs = [(path, apply_mode(load_config(path), mode)) for path in config_paths]
     names: List[str] = []
     for path, cfg in base_cfgs:
         app = load_app_config(cfg)
-        cfg_mode = str(cfg.get("mode", "ssa")).lower()
-        if cfg_mode not in MODES:
-            raise ValueError(f"Unsupported mode in {path}: {cfg_mode}")
-        data = app.ssa_data if cfg_mode == "ssa" else app.dsa_data
+        data = app.ssa_data if mode == "ssa" else app.dsa_data
         if not os.path.exists(data.input_path):
             raise ValueError(f"Input CSV path '{data.input_path}' does not exist.")
-        names.append(f"{cfg_mode}_{app.common_data.skill_name}_strategy_comparison")
+        names.append(f"{mode}_{app.common_data.skill_name}_strategy_comparison")
     if len(set(names)) != len(names):
-        raise ValueError(f"Each mode and skill_name must appear once: {names}")
+        raise ValueError(f"Each skill_name must appear once: {names}")
 
     tasks: List[Tuple[Dict[str, Any], str, bool, str]] = []
     table_paths: List[str] = []
@@ -373,8 +370,8 @@ if __name__ == "__main__":
         help="Strategies to compare (default: all implemented strategies)",
     )
     p.add_argument(
-        "--mode", choices=MODES, default=None,
-        help="Execution mode, overriding the config file",
+        "--mode", choices=MODES, required=True,
+        help="Execution mode: ssa (single) or dsa (dual self-assessment)",
     )
     p.add_argument(
         "--seeds", nargs="+", type=int, default=None,

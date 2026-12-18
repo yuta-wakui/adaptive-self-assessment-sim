@@ -1,4 +1,4 @@
-"""Integration tests for the mode option and saved run configurations of the CLIs.
+"""Integration tests for the required mode option and saved run configurations of the CLIs.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
@@ -15,7 +15,7 @@ import pytest
 import sklearn
 import yaml
 
-from adaptive_self_assessment.simulation.config import override_mode
+from adaptive_self_assessment.simulation.config import apply_mode
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = [
@@ -42,11 +42,14 @@ def cfg(tmp_path):
     return out
 
 
-def _run(script, cfg, tmp_path, *args):
-    path = tmp_path / "input.yaml"
-    path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+def _run(script, cfg, tmp_path, *args, mode="dsa", path=None):
+    if path is None:
+        path = tmp_path / "input.yaml"
+        path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     cmd = [sys.executable, str(ROOT / "scripts" / f"{script}.py")]
     cmd += ["--configs" if script == "cmp_strategies" else "--config", str(path)]
+    if mode is not None:
+        cmd += ["--mode", mode]
     if script.startswith("cmp_"):
         cmd += ["--outdir", str(tmp_path / "results")]
     if script == "cmp_strategies":
@@ -57,7 +60,8 @@ def _run(script, cfg, tmp_path, *args):
 
 @pytest.mark.parametrize("script", SCRIPTS)
 def test_mode_option_is_applied_and_recorded(script, cfg, tmp_path):
-    result = _run(script, cfg, tmp_path, "--mode", "ssa")
+    assert "mode" not in cfg
+    result = _run(script, cfg, tmp_path, mode="ssa")
     assert result.returncode == 0, result.stderr
 
     saved = list((tmp_path / "results").rglob("*.yaml"))
@@ -77,11 +81,23 @@ def test_mode_option_is_applied_and_recorded(script, cfg, tmp_path):
                if "mode" in pd.read_csv(t).columns)
 
 
-def test_configured_mode_is_used_without_the_option(cfg, tmp_path):
-    result = _run("run_non_adaptive_sim", cfg, tmp_path)
-    assert result.returncode == 0, result.stderr
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_mode_option_is_required(script, cfg, tmp_path):
+    result = _run(script, cfg, tmp_path, mode=None)
+    assert result.returncode != 0
+    assert "--mode" in result.stderr
+    assert not (tmp_path / "results").exists()
+
+
+def test_saved_config_reruns_only_in_its_mode(cfg, tmp_path):
+    assert _run("run_non_adaptive_sim", cfg, tmp_path, mode="ssa").returncode == 0
     saved, = (tmp_path / "results").rglob("*.yaml")
-    assert yaml.safe_load(saved.read_text(encoding="utf-8")) == cfg
+
+    rerun = _run("run_non_adaptive_sim", cfg, tmp_path, mode="ssa", path=saved)
+    assert rerun.returncode == 0, rerun.stderr
+    other = _run("run_non_adaptive_sim", cfg, tmp_path, mode="dsa", path=saved)
+    assert other.returncode != 0
+    assert "records mode 'ssa'" in other.stderr
 
 
 @pytest.mark.parametrize("save_logs, location", [(True, "logs"), (False, None)])
@@ -95,12 +111,14 @@ def test_config_follows_the_enabled_outputs(cfg, tmp_path, save_logs, location):
 
 
 def test_invalid_mode_is_rejected(cfg, tmp_path):
-    assert _run("run_adaptive_sim", cfg, tmp_path, "--mode", "both").returncode != 0
+    assert _run("run_adaptive_sim", cfg, tmp_path, mode="both").returncode != 0
     with pytest.raises(ValueError, match="Unsupported mode"):
-        override_mode(cfg, "both")
+        apply_mode(cfg, "both")
 
 
-def test_override_mode_does_not_modify_the_input(cfg):
-    assert override_mode(cfg, "ssa")["mode"] == "ssa"
-    assert cfg["mode"] == "dsa"
-    assert override_mode(cfg, None) is cfg
+def test_apply_mode_records_the_mode_without_modifying_the_input(cfg):
+    assert apply_mode(cfg, "ssa")["mode"] == "ssa"
+    assert "mode" not in cfg
+    assert apply_mode({**cfg, "mode": "ssa"}, "ssa")["mode"] == "ssa"
+    with pytest.raises(ValueError, match="records mode 'dsa'"):
+        apply_mode({**cfg, "mode": "dsa"}, "ssa")

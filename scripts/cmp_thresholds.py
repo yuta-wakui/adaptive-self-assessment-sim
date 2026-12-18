@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 import pandas as pd
 from sklearn.metrics import accuracy_score, f1_score
 
-from adaptive_self_assessment.simulation.config import MODES, override_mode
+from adaptive_self_assessment.simulation.config import MODES, apply_mode
 from adaptive_self_assessment.simulation.experiment import (
     load_config,
     load_experiment,
@@ -31,8 +31,8 @@ def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser()
     p.add_argument("--config", required=True, help="Path to config.yaml")
     p.add_argument(
-        "--mode", choices=MODES, default=None,
-        help="Execution mode, overriding the config file",
+        "--mode", choices=MODES, required=True,
+        help="Execution mode: ssa (single) or dsa (dual self-assessment)",
     )
     p.add_argument("--outdir", default="outputs/results/cmp_thresholds")
     p.add_argument("--no_user_logs", action="store_true")
@@ -210,7 +210,7 @@ def compare_thresholds(
 
 if __name__ == "__main__":
     args = _parse_args()
-    cfg = override_mode(load_config(args.config), args.mode)
+    cfg = apply_mode(load_config(args.config), args.mode)
     compare_thresholds(
         cfg=cfg,
         output_dir=args.outdir,

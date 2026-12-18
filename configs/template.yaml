@@ -1,8 +1,4 @@
-
 # Adaptive Self-Assessment Simulation Configuration Template
-
-# Execution mode: "ssa" or "dsa"
-mode: "ssa"
 
 # Data settings
 data:
