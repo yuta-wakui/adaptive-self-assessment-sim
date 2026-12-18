@@ -482,9 +482,9 @@ def _mutual_information(x: pd.Series, y: pd.Series) -> float:
     """
     Mutual information (in nats) between two discrete columns.
 
-    Checklist answers and rubric scores are discrete, so the exact contingency-table
-    estimator is used rather than a continuous approximation. Rows where either value
-    is missing are dropped pairwise.
+    Mutual information is estimated from the empirical joint
+    distribution using a contingency table rather than a
+    continuous-variable approximation.
 
     Parameters
     ----------
