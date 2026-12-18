@@ -1,51 +1,44 @@
-# VsCode:
+# VS Code
 .vscode/
 
-# Python:
+# Python
 __pycache__/
 *.py[codz]
 *$py.class
 
-# pytest:
+# pytest
 .pytest_cache/
 
-# OS:
+# OS
 .DS_Store
 
-# venv / env:
+# Virtual environments and environment variables
 venv/
-.env/
-.envr/
 .venv/
+.env
+.envr/
 
-# claude:
+# Claude Code
 .claude/
 
-# Config:
+# Experiment configurations
 configs/soft_skills/
 configs/kaggle/
 
-# Data:
+# Data
 data/*
 !data/README.md
 !data/sample/
 !data/sample/**
 
-# Scripts:
+# Local development scripts
 scripts/check_regression.py
 
-# notebooks:
+# Notebooks
 notebooks/
 
-# Outputs:
+# Experiment outputs
 outputs/
 
-# Reports:
-reports
-
-# Docs:
+# Local documentation
 docs/
-
-# README:
-README-en.md
-README-ja.md
