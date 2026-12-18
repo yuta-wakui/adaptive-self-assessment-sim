@@ -107,6 +107,16 @@ def test_every_strategy_runs_end_to_end(mode, strategy, base_cfg, splits):
     rr = sim_results["reduction_rate"]
     assert rr is not None and 0.0 <= rr <= 1.0
 
+    expected_keys = {
+        "skill", "model_type", "RC_THRESHOLD", "RI_THRESHOLD", "num_train", "num_test",
+        "accuracy_over_threshold", "accuracy_all",
+        "f1_macro_over_threshold", "f1_macro_all", "coverage_over_threshold",
+        "total_questions", "avg_answered_questions", "avg_complemented_questions",
+        "avg_complement_accuracy",
+        "avg_response_time", "max_response_time", "min_response_time",
+    }
+    assert expected_keys <= set(sim_results)
+
 
 @pytest.mark.parametrize("mode", list(MODES))
 @pytest.mark.parametrize("strategy", ALL_STRATEGIES, ids=lambda s: s.value)
@@ -140,6 +150,35 @@ def test_strategy_is_reproducible(mode, strategy, base_cfg, splits):
 
     assert logs_first["answered_items"].tolist() == logs_second["answered_items"].tolist()
     assert logs_first["predicted_ra"].tolist() == logs_second["predicted_ra"].tolist()
+
+
+@pytest.mark.parametrize("mode", list(MODES))
+@pytest.mark.parametrize("strategy", ALL_STRATEGIES, ids=lambda s: s.value)
+def test_test_rubric_labels_do_not_leak_into_the_run(mode, strategy, base_cfg, splits):
+    """Rewriting the test respondents' rubric labels must not change the simulation.
+
+    The ground-truth label of a test respondent may only be read when the final
+    prediction is scored.
+    """
+    _, logs = _run(mode, strategy, base_cfg, splits)
+
+    cfg = copy.deepcopy(base_cfg)
+    cfg["question_selection"]["strategy"] = strategy.value
+    train_df, test_df = splits[mode]
+    ra_col = cfg["data"][mode][MODES[mode][2]]
+    classes = sorted(train_df[ra_col].unique())
+    shifted = dict(zip(classes, classes[1:] + classes[:1]))
+    corrupted = test_df.assign(**{ra_col: test_df[ra_col].map(shifted)})
+    # Five respondents are enough: each one is simulated independently.
+    _, corrupted_logs = MODES[mode][0](
+        train_df=train_df, test_df=corrupted.head(5), cfg=cfg, fold=0
+    )
+
+    original = logs.head(5)
+    for col in ("answered_items", "complemented_items", "predicted_ra", "confidence"):
+        assert corrupted_logs[col].tolist() == original[col].tolist()
+    # The labels really did change, so the check above is not vacuous.
+    assert corrupted_logs["actual_ra"].tolist() != original["actual_ra"].tolist()
 
 
 @pytest.mark.parametrize("mode", list(MODES))

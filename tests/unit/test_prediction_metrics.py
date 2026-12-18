@@ -26,3 +26,29 @@ def test_coverage_is_defined_for_any_number_of_confident_predictions(confident, 
 
 def test_empty_logs_have_undefined_coverage():
     assert summarize_prediction_metrics(pd.DataFrame())["coverage_over_threshold"] is None
+
+
+def test_prediction_metrics_match_hand_calculation():
+    logs = pd.DataFrame({
+        "actual_ra": [1, 1, 1, 2, 2, 3],
+        "predicted_ra": [1, 1, 2, 2, 1, 1],
+        "is_confident": [True, False, True, True, False, True],
+    })
+    metrics = summarize_prediction_metrics(logs)
+    # Class F1: 4/7 (TP 2, FP 2, FN 1), 1/2 (TP 1, FP 1, FN 1) and 0.
+    assert metrics["accuracy_all"] == pytest.approx(3 / 6)
+    assert metrics["f1_macro_all"] == pytest.approx((4 / 7 + 1 / 2 + 0) / 3)
+    # Confident predictions: 1->1, 1->2, 2->2, 3->1; class F1 1/2, 2/3 and 0.
+    assert metrics["accuracy_over_threshold"] == pytest.approx(2 / 4)
+    assert metrics["f1_macro_over_threshold"] == pytest.approx((1 / 2 + 2 / 3 + 0) / 3)
+    assert metrics["coverage_over_threshold"] == pytest.approx(4 / 6)
+
+
+def test_confident_accuracy_uses_confident_predictions_only():
+    logs = pd.DataFrame({
+        "actual_ra": [1, 2, 2], "predicted_ra": [1, 1, 1],
+        "is_confident": [True, False, False],
+    })
+    metrics = summarize_prediction_metrics(logs)
+    assert metrics["accuracy_over_threshold"] == 1.0
+    assert metrics["accuracy_all"] == pytest.approx(1 / 3)

@@ -40,6 +40,7 @@ f1_macro_all: 0.4933
 Saved results to: outputs/results/dsa/sim_results/20260916_191804/dsa_results_rc0p9_ri0p7_sample.csv
 Saved fold results to: outputs/results/dsa/sim_results/20260916_191804/dsa_fold_results_rc0p9_ri0p7_sample.csv
 Saved user logs to: outputs/logs/dsa/20260916_191804/dsa_user_logs_rc0p9_ri0p7_sample.csv
+Saved run config to: outputs/results/dsa/sim_results/20260916_191804/dsa_config_rc0p9_ri0p7_sample.yaml
 
 === DSA Simulation Completed ===
 ```
@@ -48,7 +49,7 @@ Saved user logs to: outputs/logs/dsa/20260916_191804/dsa_user_logs_rc0p9_ri0p7_s
 
 - Simulation of machine learning-based adaptive self-assessment.
 - Single Self-Assessment (SSA) and Dual Self-Assessment (DSA), incorporating previous and current assessment data.
-- Six question selection strategies, including random selection, Max-Relevance, and mRMR.
+- Eight question selection strategies, including random selection, Max-Relevance, mRMR, and Information Gain.
 - Sequential imputation of unanswered items based on prediction confidence.
 - Reproducible performance evaluation using cross-validation.
 - YAML-based configuration of experiment settings, models, and thresholds.
@@ -297,7 +298,7 @@ Run selected tests:
 
 ```bash
 pytest tests/unit/test_selector.py -s
-pytest tests/integration/test_sim.py -s
+pytest tests/integration/test_strategies.py -s
 ```
 
 ### Regression verification

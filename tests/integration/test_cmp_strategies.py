@@ -31,7 +31,10 @@ def _config(tmp_path, skill):
     cfg["mode"] = "ssa"
     cfg["data"]["common"]["skill_name"] = skill
     data = cfg["data"]["ssa"]
-    data["input_path"] = str(ROOT / data["input_path"])
+    # Ten respondents per overall score keep the repeated runs short.
+    df = pd.read_csv(ROOT / data["input_path"]).groupby(data["overall_col"]).head(10)
+    data["input_path"] = str(tmp_path / f"{skill}.csv")
+    df.to_csv(data["input_path"], index=False)
     cfg["cv"]["folds"] = 2
     cfg["logging"].update(log_dir=str(tmp_path / "logs"), timestamped=False)
     path = tmp_path / f"{skill}.yaml"

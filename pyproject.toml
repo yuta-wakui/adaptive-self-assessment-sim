@@ -18,6 +18,7 @@ dependencies = [
   "pandas",
   "scikit-learn",
   "pyyaml",
+  "threadpoolctl",
 ]
 
 [project.optional-dependencies]
