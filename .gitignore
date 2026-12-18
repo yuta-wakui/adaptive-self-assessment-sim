@@ -32,7 +32,7 @@ data/*
 !data/sample/**
 
 # Scripts:
-csv_to_latex_table.py
+scripts/check_regression.py
 
 # notebooks:
 notebooks/
