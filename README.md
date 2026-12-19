@@ -633,8 +633,10 @@ When parameter comparison is used for model selection, independent evaluation or
 | `accuracy_all` | Accuracy across all evaluated respondents |
 | `f1_macro_all` | Macro-averaged F1 score across all evaluated respondents |
 | `accuracy_over_threshold` | Accuracy among evaluated respondents whose prediction confidence meets RI |
-| `f1_macro_over_threshold` | Macro-averaged F1 score among high-confidence predictions |
+| `f1_macro_over_threshold` | Macro-averaged F1 score among evaluated respondents whose prediction confidence meets RI |
 | `coverage_over_threshold` | Proportion of evaluated respondents whose prediction confidence meets RI |
+
+A prediction is considered high-confidence when its confidence is greater than or equal to RI.
 
 Macro F1 is calculated using the classes present in the ground-truth or predicted labels of the corresponding evaluation subset.
 
