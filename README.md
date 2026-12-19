@@ -16,8 +16,7 @@ The simulation reports:
 
 - Average number of answered questions
 - Question reduction rate
-- Overall assessment accuracy
-- Macro-averaged F1 score
+- Overall assessment prediction performance (accuracy and macro F1)
 - Additional prediction, imputation, and computation-time metrics
 
 The results, respondent-level logs, and experiment configuration can be saved for further analysis.
@@ -361,7 +360,7 @@ Let $K$ denote the currently available assessment values.
 
 For Rubric-Based Information Gain:
 
-$$
+```math
 \widehat{\mathrm{IG}}(Q_i;Y\mid K)
 =
 \widehat{H}(Y\mid K)
@@ -369,17 +368,17 @@ $$
 \sum_v
 \widehat{P}(Q_i=v\mid K)
 \widehat{H}(Y\mid K,Q_i=v)
-$$
+```
 
 For Inter-Item Information Gain (Unanswered):
 
-$$
+```math
 \widehat{\mathrm{IG}}_{\mathrm{items}}(Q_i\mid K)
 =
 \frac{1}{|U|-1}
 \sum_{Q_j\in U\setminus\{Q_i\}}
 \widehat{\mathrm{IG}}(Q_i;Q_j\mid K)
-$$
+```
 
 where $v$ ranges over the response classes of the candidate item observed in the training data.
 
