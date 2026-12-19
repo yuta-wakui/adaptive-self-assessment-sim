@@ -235,11 +235,11 @@ data:
 
 Classes whose proportion is below `min_class_ratio` in a fold's training data are removed from that training data.
 
-The proportion of class \(r\) is calculated as:
+The proportion of class $r$ is calculated as:
 
-$$
+```math
 p_r = \frac{n_r}{N_{\mathrm{train}}}
-$$
+```
 
 where:
 
@@ -528,19 +528,19 @@ Undefined metrics remain missing and are not treated as zero.
 
 The `difference_*` tables report paired differences from random question selection:
 
-$$
+The `difference_*` tables report paired differences from random question selection:
+
+```math
 \Delta_{\mathrm{random}}
-=
-M_{\mathrm{strategy}}-M_{\mathrm{random}}
-$$
+= M_{\mathrm{strategy}} - M_{\mathrm{random}}
+```
 
 The `loss_*` tables report performance loss relative to the non-adaptive baseline:
 
-$$
+```math
 L_{\mathrm{baseline}}
-=
-M_{\mathrm{all\_items}}-M_{\mathrm{strategy}}
-$$
+= M_{\mathrm{all\_items}} - M_{\mathrm{strategy}}
+```
 
 where $M$ denotes the corresponding evaluation metric for the same skill and seed.
 
@@ -655,20 +655,17 @@ If no evaluated predictions meet RI, coverage is zero and the corresponding accu
 
 The question reduction rate is defined as:
 
-$$
+```math
 \mathrm{RR}
-=
-1-\frac{N_{\mathrm{answered}}}{N_{\mathrm{total}}}
-$$
+= 1-\frac{N_{\mathrm{answered}}}{N_{\mathrm{total}}}
+```
 
 Pooled imputation accuracy is defined as:
 
-$$
+```math
 \mathrm{CA}
-=
-\frac{N_{\mathrm{correctly\ imputed}}}
-{N_{\mathrm{imputed}}}
-$$
+= \frac{N_{\mathrm{correctly\ imputed}}}{N_{\mathrm{imputed}}}
+```
 
 If no items are imputed, pooled imputation accuracy is undefined.
 
