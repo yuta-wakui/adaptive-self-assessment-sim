@@ -528,8 +528,6 @@ Undefined metrics remain missing and are not treated as zero.
 
 The `difference_*` tables report paired differences from random question selection:
 
-The `difference_*` tables report paired differences from random question selection:
-
 ```math
 \Delta_{\mathrm{random}}
 = M_{\mathrm{strategy}} - M_{\mathrm{random}}
