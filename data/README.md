@@ -61,4 +61,4 @@ Each row represents one user with both past and current information.
   - User identifier  
   - Overall evaluation score  
   - Individual item responses  
-- Column names do **not** need to match exactly, as they can be customized via the configuration file [configs/config.yaml](../configs/config.yaml).
+- Column names do **not** need to match exactly, as they can be customized via the configuration file [configs/template.yaml](../configs/template.yaml).

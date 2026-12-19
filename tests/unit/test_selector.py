@@ -1,16 +1,8 @@
-# -*- coding: utf-8 -*-
-"""
-Unit tests for question item selection during adaptive self-assessment simulations.
-This module tests the functions for selecting question items during adaptive self-assessment simulations.
+"""Unit tests for question item selection in adaptive self-assessment simulations.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
-
-# File: tests/unit/test_selector.py
-# Author: Yuta Wakui
-# Date: 2026-02-11
-# Description: Unit tests for question item selection during adaptive self-assessment
 
 import pytest
 import pandas as pd
@@ -20,7 +12,8 @@ from adaptive_self_assessment.components.selector import (
     QuestionSelector,
     SelectionStrategy,
     FIXED_STRATEGIES,
-    ADAPTIVE_STRATEGIES,
+    SET_ADAPTIVE_STRATEGIES,
+    IG_STRATEGIES,
     compute_importance_order,
     compute_redundancy_matrix,
 )
@@ -617,13 +610,13 @@ def test_inter_item_mrmr_unanswered_scores_match_the_specification(redundancy_in
 # Adaptive strategies: common behaviour and boundary conditions
 # --------------------------------------------------------------
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_requires_redundancy(strategy):
     with pytest.raises(ValueError, match="redundancy"):
         QuestionSelector(strategy=strategy, seed=0)
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_returns_last_item_when_u_has_one_element(strategy, redundancy_inter_item):
     """|U| = 1: the score is undefined (|U| - 1 = 0), so the item is returned directly."""
     selector = QuestionSelector(strategy=strategy, seed=0, redundancy=redundancy_inter_item)
@@ -632,7 +625,7 @@ def test_adaptive_strategy_returns_last_item_when_u_has_one_element(strategy, re
     assert selector.select(["item-3"], A=["item-1", "item-2"]) == "item-3"
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_raises_on_empty_u(strategy, redundancy_inter_item):
     """|U| = 0: selection is impossible and fails explicitly, as for every strategy."""
     selector = QuestionSelector(strategy=strategy, seed=0, redundancy=redundancy_inter_item)
@@ -641,7 +634,7 @@ def test_adaptive_strategy_raises_on_empty_u(strategy, redundancy_inter_item):
         selector.select([])
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_raises_for_unknown_item(strategy, redundancy_inter_item):
     selector = QuestionSelector(strategy=strategy, seed=0, redundancy=redundancy_inter_item)
 
@@ -649,7 +642,7 @@ def test_adaptive_strategy_raises_for_unknown_item(strategy, redundancy_inter_it
         selector.select(["unknown-item"])
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_raises_for_overlapping_items(strategy, redundancy_inter_item):
     selector = QuestionSelector(strategy=strategy, seed=0, redundancy=redundancy_inter_item)
 
@@ -668,7 +661,7 @@ def test_inter_item_mrmr_raises_for_unknown_answered_item(redundancy_inter_item)
         selector.select(["item-1", "item-2"], A=["unknown-item"])
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_exhausts_without_repeats(strategy, redundancy_inter_item, item_cols):
     selector = QuestionSelector(strategy=strategy, seed=0, redundancy=redundancy_inter_item)
 
@@ -685,7 +678,7 @@ def test_adaptive_strategy_exhausts_without_repeats(strategy, redundancy_inter_i
     assert set(selected) == set(item_cols)
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_is_reproducible(strategy, redundancy_inter_item, item_cols):
     first = QuestionSelector(strategy=strategy, seed=0, redundancy=redundancy_inter_item)
     second = QuestionSelector(strategy=strategy, seed=999, redundancy=redundancy_inter_item)
@@ -694,7 +687,7 @@ def test_adaptive_strategy_is_reproducible(strategy, redundancy_inter_item, item
     assert first.select(item_cols, A=[]) == second.select(item_cols, A=[])
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_tie_break_follows_item_order(strategy, df_train_symmetric, item_cols):
     """All pairwise MI values are equal, so ties resolve to the configured item order."""
     redundancy = compute_redundancy_matrix(df_train_symmetric, item_cols)
@@ -710,7 +703,7 @@ def test_adaptive_strategy_tie_break_follows_item_order(strategy, df_train_symme
     assert selected == item_cols[:-1]
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_tie_break_ignores_candidate_order(strategy, df_train_symmetric, item_cols):
     """The order in which C happens to be listed must not change the pick."""
     redundancy = compute_redundancy_matrix(df_train_symmetric, item_cols)
@@ -719,7 +712,7 @@ def test_adaptive_strategy_tie_break_ignores_candidate_order(strategy, df_train_
     assert selector.select(list(reversed(item_cols))) == selector.select(item_cols)
 
 
-@pytest.mark.parametrize("strategy", sorted(ADAPTIVE_STRATEGIES, key=lambda s: s.value))
+@pytest.mark.parametrize("strategy", sorted(SET_ADAPTIVE_STRATEGIES, key=lambda s: s.value))
 def test_adaptive_strategy_handles_missing_values(strategy, df_train_inter_item, item_cols):
     df = df_train_inter_item.copy()
     df.loc[df.index[:40], "item-2"] = np.nan
@@ -798,11 +791,15 @@ def test_inter_item_mrmr_all_selects_the_same_candidate(cols, df):
 # ---------------------------------------------------------------------------
 
 def test_strategy_sets_are_disjoint_and_cover_every_non_random_strategy():
-    assert FIXED_STRATEGIES.isdisjoint(ADAPTIVE_STRATEGIES)
-    assert FIXED_STRATEGIES | ADAPTIVE_STRATEGIES | {SelectionStrategy.RANDOM} == set(SelectionStrategy)
+    assert FIXED_STRATEGIES.isdisjoint(SET_ADAPTIVE_STRATEGIES)
+    assert IG_STRATEGIES.isdisjoint(FIXED_STRATEGIES | SET_ADAPTIVE_STRATEGIES)
+    assert (
+        FIXED_STRATEGIES | SET_ADAPTIVE_STRATEGIES | IG_STRATEGIES | {SelectionStrategy.RANDOM}
+        == set(SelectionStrategy)
+    )
 
 
 def test_inter_item_strategies_are_classified_correctly():
     assert SelectionStrategy.INTER_ITEM_RELEVANCE_ALL in FIXED_STRATEGIES
-    assert SelectionStrategy.INTER_ITEM_RELEVANCE_UNANSWERED in ADAPTIVE_STRATEGIES
-    assert SelectionStrategy.INTER_ITEM_MRMR_UNANSWERED in ADAPTIVE_STRATEGIES
+    assert SelectionStrategy.INTER_ITEM_RELEVANCE_UNANSWERED in SET_ADAPTIVE_STRATEGIES
+    assert SelectionStrategy.INTER_ITEM_MRMR_UNANSWERED in SET_ADAPTIVE_STRATEGIES

@@ -18,6 +18,7 @@ dependencies = [
   "pandas",
   "scikit-learn",
   "pyyaml",
+  "threadpoolctl",
 ]
 
 [project.optional-dependencies]
@@ -36,10 +37,18 @@ include = [
   "/src",
   "/scripts",
   "/tests",
+  "/configs",
+  "/data/sample",
+  "/data/README.md",
   "README.md",
   "LICENSE",
 ]
+exclude = [
+  "/configs/soft_skills",
+  "/configs/kaggle",
+  "/scripts/check_regression.py",
+]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
-addopts = "-q"
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]

@@ -1,142 +1,167 @@
-# -*- coding: utf-8 -*-
-"""
-Simulation module for SSA (one-session) non-adaptive self-assessment.
-This module provides functions to run simulations for SSA non-adaptive self-assessment.
+"""Simulation module for SSA non-adaptive self-assessment.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: src/adaptive_self_assessment/simulation/non_adaptive_ssa.py
-# Author: Yuta Wakui
-# Date: 2026-02-14
-# Description: Simulation module for SSA non-adaptive self-assessment
+import time
+from typing import Any, Dict, List, Tuple
 
 import pandas as pd
-import time
-from typing import List, Dict, Any, Tuple
 
 from adaptive_self_assessment.components.model_store import ModelStore
 from adaptive_self_assessment.components.predictor import predict_overall_ssa
-from adaptive_self_assessment.simulation.common import (
-    load_app_config,
-    validate_columns,
-    summarize_prediction_metrics,
+from adaptive_self_assessment.simulation.config import load_app_config
+from adaptive_self_assessment.simulation.metrics import (
     summarize_log_stats,
+    summarize_prediction_metrics,
+    validate_columns,
+)
+from adaptive_self_assessment.simulation.preprocessing import (
+    mark_evaluated,
+    remove_rare_classes,
+    require_multiple_classes,
 )
 
-def run_non_adaptive_ssa_simulation(
-        train_df: pd.DataFrame,
-        test_df: pd.DataFrame,
-        cfg: Dict[str, Any],
-        fold: int = 0
-    ) -> Tuple[Dict[str, Any], pd.DataFrame]:
-    """
-    run non-adaptive self-assessment simulation for SSA.
-    Parameters:
-    -----------
-        train_df: pd.DataFrame
-            data for training
-        test_df: pd.DataFrame
-            data for testing
-        cfg: Dict[str, Any]
-            simulation configuration
-        fold: int
-            current fold number
-    Returns:
-        results: Dict[str, any]
-            results summary
-        logs_df: pd.DataFrame
-            detailed logs for each user
-    """
 
+def run_non_adaptive_ssa_simulation(
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    cfg: Dict[str, Any],
+    fold: int = 0,
+) -> Tuple[Dict[str, Any], pd.DataFrame]:
+    """Run a non-adaptive self-assessment simulation for SSA.
+
+    All actual checklist responses are available for overall assessment
+    prediction. No question selection or item complementation is performed.
+
+    Parameters
+    ----------
+    train_df : pd.DataFrame
+        Training data for the current fold.
+    test_df : pd.DataFrame
+        Test respondents for the current fold.
+    cfg : Dict[str, Any]
+        Simulation configuration.
+    fold : int
+        Current cross-validation fold number.
+
+    Returns
+    -------
+    Dict[str, Any]
+        Fold-level simulation metrics.
+    pd.DataFrame
+        Detailed per-respondent logs.
+
+    Raises
+    ------
+    ValueError
+        If required inputs or data columns are missing.
+    """
     if cfg is None:
         raise ValueError("config must be provided.")
     if train_df is None or test_df is None:
         raise ValueError("train_df and test_df must be provided.")
-    
-    # load config settings
+
     app = load_app_config(cfg)
-    
-    RI_THRESHOLD: float = app.thresholds.ri
 
-    id_col: str = app.common_data.id_col # user ID
-    skill_name: str = app.common_data.skill_name or "unknown_skill"
-    
-    ra_col: str = app.ssa_data.overall_col # overall score column
-    ca_cols: List[str] = app.ssa_data.item_cols # item columns
+    RI_THRESHOLD = app.thresholds.ri
 
-    # validate columns
-    validate_columns(train_df, [id_col, ra_col] + ca_cols, "train_df")
-    validate_columns(test_df, [id_col, ra_col] + ca_cols, "test_df")
+    id_col = app.common_data.id_col
+    skill_name = app.common_data.skill_name or "unknown_skill"
 
-    # model type (for logging)
-    overall_model_type: str = app.overall_model.type
+    ra_col = app.ssa_data.overall_col
+    ca_cols = app.ssa_data.item_cols
 
-    cv_seed: int = int(app.cv.random_seed)
+    required = [id_col, ra_col] + ca_cols
+
+    validate_columns(train_df, required, "train_df")
+    validate_columns(test_df, required, "test_df")
+
+    # Rare classes are identified in and removed from the training data only.
+    min_class_ratio = app.common_data.min_class_ratio
+    train_df, preprocessing_stats = remove_rare_classes(
+        train_df, ra_col, min_class_ratio
+    )
+    require_multiple_classes(train_df, ra_col, fold)
+
+    overall_model_type = app.overall_model.type
+    cv_seed = int(app.cv.random_seed)
 
     store = ModelStore()
     logs: List[Dict[str, Any]] = []
 
-    # run simulation for each user in test set
     for _, user in test_df.iterrows():
-        user_id = user[id_col] # get user ID
+        user_id = user[id_col]
 
-        # user' item responses (use all actual items for non-adaptive)
-        Ca: Dict[str, int] = {c: int(user[c]) for c in ca_cols}
+        # Use all actual current checklist responses.
+        Ca: Dict[str, int] = {
+            c: int(user[c]) for c in ca_cols
+        }
 
-        start_time = time.time()
+        fit_time_before = store.fit_time
+        start_time = time.perf_counter()
 
-        # predict overall score using non-adaptive model
-        R_pred, Ra_conf = predict_overall_ssa(
+        # Predict the overall assessment using all current responses.
+        Ra_pred, Ra_conf = predict_overall_ssa(
             Ca=Ca,
             df_train=train_df,
             cfg=cfg,
             fold=fold,
             store=store,
-            random_state=42,
+            random_state=cv_seed,
         )
-        
-        time_log = time.time() - start_time
 
-        actual_Ra = int(user[ra_col]) # actual overall score
-        is_confident= (float(Ra_conf) >= RI_THRESHOLD) # whether the overall prediction is confident
+        time_log = time.perf_counter() - start_time
+        # Models are cached within a fold, so fitting is charged to whichever
+        # respondent needs a model first. It is reported separately.
+        fit_time = store.fit_time - fit_time_before
+
+        actual_Ra = int(user[ra_col])
+        is_confident = float(Ra_conf) >= RI_THRESHOLD
 
         user_log = {
             "user_id": user_id,
             "skill": skill_name,
             "actual_ra": actual_Ra,
-            "predicted_ra": int(R_pred),
+            "predicted_ra": int(Ra_pred),
             "confidence": float(Ra_conf),
             "is_confident": bool(is_confident),
-            "correct": int(int(R_pred) == int(actual_Ra)),
+            "correct": int(int(Ra_pred) == int(actual_Ra)),
             "total_questions": len(ca_cols),
-            "num_answered_questions": len(ca_cols), # all items are answered in non-adaptive
-            "num_complemented_questions": 0, # all items are not complemented in non-adaptive
-            "complement_accuracy": None, # not applicable for non-adaptive
-            "answered_items": list(sorted(Ca.keys())),
-            "complemented_items": [], # no complemented items in non-adaptive
+            "num_answered_questions": len(ca_cols),
+            "num_complemented_questions": 0,
+            "complement_accuracy": None,
+            "answered_items": list(ca_cols),
+            "complemented_items": [],
             "response_time": float(time_log),
-            "RC_THRESHOLD": None, # not applicable for non-adaptive
+            "fit_time": fit_time,
+            "selection_time": 0.0,
+            "prediction_time": time_log - fit_time,
+            "RC_THRESHOLD": None,
             "RI_THRESHOLD": float(RI_THRESHOLD),
             "num_train": len(train_df),
             "model_type": overall_model_type,
-            "selector_strategy": None, # not applicable for non-adaptive
-            "user_seed": None, # not applicable for non-adaptive
+            "selector_strategy": None,
+            "user_seed": None,
             "cv_seed": cv_seed,
             "fold": fold,
         }
 
         logs.append(user_log)
 
-    # convert logs to DataFrame
     logs_df = pd.DataFrame(logs)
+    logs_df, evaluation_stats = mark_evaluated(
+        logs_df, train_df[ra_col], min_class_ratio
+    )
 
-    # summarize metrics
     pred_metrics = summarize_prediction_metrics(logs_df)
-    log_stats = summarize_log_stats(logs_df, total_questions=len(ca_cols))
+    log_stats = summarize_log_stats(
+        logs_df,
+        total_questions=len(ca_cols),
+    )
 
-    sim_results = {
+    sim_results: Dict[str, Any] = {
         "skill": skill_name,
         "model_type": overall_model_type,
         "RC_THRESHOLD": None,
@@ -146,6 +171,8 @@ def run_non_adaptive_ssa_simulation(
         "selector_strategy": None,
         **pred_metrics,
         **log_stats,
+        **preprocessing_stats,
+        **evaluation_stats,
     }
 
     return sim_results, logs_df

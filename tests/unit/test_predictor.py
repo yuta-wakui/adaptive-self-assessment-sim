@@ -1,62 +1,109 @@
-# -*- coding: utf-8 -*-
-"""
-Integration tests for predictors used during adaptive self-assessment simulations.
-This module tests the item-level and overall-level predictors used during adaptive self-assessment simulations.
+"""Unit tests for the item and overall predictors.
+
+The last tests follow one sample respondent through a full set of predictions.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: tests/integration/test_predictor.py
-# Author: Yuta Wakui
-# Date: 2026-02-11
-# Description: Integration tests for predictors during adaptive self-assessment
-
-import os
-import pandas as pd
 import numpy as np
+import pandas as pd
 import pytest
-import yaml
 
-from adaptive_self_assessment.components.selector import QuestionSelector
-from adaptive_self_assessment.components.predictor import (
-    predict_item_ssa, predict_item_dsa,
-    predict_overall_ssa, predict_overall_dsa
-)
+from adaptive_self_assessment.components import predictor
 from adaptive_self_assessment.components.model_store import ModelStore
+from adaptive_self_assessment.components.predictor import (
+    predict_item_dsa,
+    predict_item_ssa,
+    predict_overall_dsa,
+    predict_overall_ssa,
+)
+from adaptive_self_assessment.components.selector import QuestionSelector
+
+from helpers import load_config
 
 
-def _load_config(config_path: str = "configs/config.yaml"):
-    """
-    load configuration from a YAML file
-    
-    Parameters:
-    ----------
-    config_path: str
-        path to the configuration file (default: "configs/config.yaml")
-    
-    Returns:
-    -------
-    cfg: Dict[str, Any] 
-        configuration dictionary loaded from the file
-    """
-    if not os.path.exists(config_path):
-        raise FileNotFoundError(f"Config file not found: {config_path}")
-    with open(config_path, 'r', encoding='utf-8') as f:
-        return yaml.safe_load(f)
+@pytest.fixture
+def train_df():
+    return pd.DataFrame({
+        "q1": [0, 1, 2, 1, 0, 2],
+        "q2": [0, 1, 1, 1, 0, 1],
+        "constant": [1, 1, 1, 1, 1, 1],
+        "past": [0, 1, 2, 2, 0, 1],
+        "past_overall": [1, 2, 3, 2, 1, 3],
+    })
 
 
-@pytest.mark.parametrize("ssa_path", [
-    "data/sample/ssa/ssa_data_sample.csv",
-])
-def test_predict_item_ssa(ssa_path):
-    # load data
-    if not os.path.exists(ssa_path):
-        pytest.skip(f"File not found: {ssa_path}")
-    df_w1 = pd.read_csv(ssa_path)
+def _predict(mode, train_df, items, model_type="logistic_regression", params=None):
+    columns = ["q1", "q2", "constant"]
+    cfg = {
+        "model": {"item_model": {"type": model_type, "params": params or {}}},
+        "data": {
+            "ssa": {"item_cols": columns},
+            "dsa": {
+                "past_overall_col": "past_overall",
+                "past_item_cols": ["past"],
+                "current_item_cols": columns,
+            },
+        },
+    }
+    kwargs = dict(Ca={"q1": 1}, C=items, df_train=train_df, cfg=cfg, fold=0)
+    if mode == "ssa":
+        return predict_item_ssa(**kwargs)
+    return predict_item_dsa(Pra=2, Pca={"past": 1}, **kwargs)
 
-    # get column names
-    cfg = _load_config()
+
+MODES = pytest.mark.parametrize("mode", ["ssa", "dsa"])
+
+
+@MODES
+def test_constant_item_gets_zero_confidence_without_affecting_others(mode, train_df):
+    preds, confidences = _predict(mode, train_df, ["constant", "q2"])
+    assert preds["constant"] == 1
+    assert confidences["constant"] == 0.0
+    assert confidences["q2"] > 0.0
+
+
+@MODES
+def test_random_forest_still_fits_a_constant_item(mode, train_df):
+    preds, confidences = _predict(
+        mode, train_df, ["constant"], "random_forest", {"n_estimators": 5}
+    )
+    assert (preds["constant"], confidences["constant"]) == (1, 1.0)
+
+
+@MODES
+def test_unexpected_errors_propagate(mode, train_df, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(predictor, "_predict_with_model", fail)
+    with pytest.raises(RuntimeError, match="unexpected"):
+        _predict(mode, train_df, ["q2"])
+
+
+@MODES
+def test_invalid_model_parameters_propagate(mode, train_df):
+    with pytest.raises(ValueError):
+        _predict(mode, train_df, ["q2"], params={"C": -1.0})
+
+
+@MODES
+def test_missing_training_column_is_rejected(mode, train_df):
+    with pytest.raises(ValueError, match="not found in training data"):
+        _predict(mode, train_df, ["missing"])
+
+
+def test_ssa_requires_an_available_item(train_df):
+    cfg = {"data": {"ssa": {"item_cols": ["q1", "q2"]}}}
+    with pytest.raises(ValueError, match="No usable features"):
+        predict_item_ssa(Ca={}, C=["q2"], df_train=train_df, cfg=cfg, fold=0)
+
+
+def test_predict_item_ssa():
+    cfg = load_config()
+    df_w1 = pd.read_csv(cfg["data"]["ssa"]["input_path"])
+
     data_cfg = cfg.get("data", {})
     ca_cols_ssa = data_cfg.get("ssa", {}).get("item_cols", [])
     if not ca_cols_ssa:
@@ -68,8 +115,6 @@ def test_predict_item_ssa(ssa_path):
 
     used_id = int(np.random.choice(df_w1.index))
     df_w1_train = df_w1[df_w1.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Ca = {}
     C = ca_cols_ssa.copy()
@@ -99,17 +144,11 @@ def test_predict_item_ssa(ssa_path):
     assert len(Ca) == len(ca_cols_ssa)
     assert C == []
 
-@pytest.mark.parametrize("dsa_path", [
-    "data/sample/dsa/dsa_data_sample.csv",
-])
-def test_predict_item_dsa(dsa_path):
-    # load data
-    if not os.path.exists(dsa_path):
-        pytest.skip(f"File not found: {dsa_path}")
-    df_w2 = pd.read_csv(dsa_path)
 
-    # get column names
-    cfg = _load_config()
+def test_predict_item_dsa():
+    cfg = load_config()
+    df_w2 = pd.read_csv(cfg["data"]["dsa"]["input_path"])
+
     data_cfg = cfg.get("data", {})
     dsa_cfg = data_cfg.get("dsa", {})
     pra_col_dsa = dsa_cfg.get("past_overall_col", "")
@@ -124,8 +163,6 @@ def test_predict_item_dsa(dsa_path):
 
     used_id = int(np.random.choice(df_w2.index))
     df_w2_train = df_w2[df_w2.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Pra = int(df_w2.loc[used_id, pra_col_dsa])
     Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_dsa}
@@ -159,13 +196,11 @@ def test_predict_item_dsa(dsa_path):
     assert len(Ca) == len(ca_cols_dsa)
     assert C == []
 
-@pytest.mark.parametrize("ssa_path", ["data/sample/ssa/ssa_data_sample.csv"])
-def test_predict_overall_ssa(ssa_path):
-    if not os.path.exists(ssa_path):
-        pytest.skip(f"File not found: {ssa_path}")
-    df_w1 = pd.read_csv(ssa_path)
 
-    cfg = _load_config()
+def test_predict_overall_ssa():
+    cfg = load_config()
+    df_w1 = pd.read_csv(cfg["data"]["ssa"]["input_path"])
+
     ssa_cfg = cfg.get("data", {}).get("ssa", {})
     ca_cols_ssa = ssa_cfg.get("item_cols", [])
     ra_col_ssa = ssa_cfg.get("overall_col")
@@ -178,8 +213,6 @@ def test_predict_overall_ssa(ssa_path):
 
     used_id = int(np.random.choice(df_w1.index))
     df_w1_train = df_w1[df_w1.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Ca = {c: int(df_w1.loc[used_id, c]) for c in ca_cols_ssa}
 
@@ -196,13 +229,10 @@ def test_predict_overall_ssa(ssa_path):
     assert 0.0 <= confidence <= 1.0
 
 
-@pytest.mark.parametrize("dsa_path", ["data/sample/dsa/dsa_data_sample.csv"])
-def test_predict_overall_dsa(dsa_path):
-    if not os.path.exists(dsa_path):
-        pytest.skip(f"File not found: {dsa_path}")
-    df_w2 = pd.read_csv(dsa_path)
+def test_predict_overall_dsa():
+    cfg = load_config()
+    df_w2 = pd.read_csv(cfg["data"]["dsa"]["input_path"])
 
-    cfg = _load_config()
     dsa_cfg = cfg.get("data", {}).get("dsa", {})
     pra_col_dsa = dsa_cfg.get("past_overall_col", "")
     pca_cols_dsa = dsa_cfg.get("past_item_cols", [])
@@ -217,8 +247,6 @@ def test_predict_overall_dsa(dsa_path):
 
     used_id = int(np.random.choice(df_w2.index))
     df_w2_train = df_w2[df_w2.index != used_id]
-
-    print(f"Using user ID: {used_id} for testing.")
 
     Pra = int(df_w2.loc[used_id, pra_col_dsa])
     Pca = {c: int(df_w2.loc[used_id, c]) for c in pca_cols_dsa}

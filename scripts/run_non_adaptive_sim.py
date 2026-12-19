@@ -1,261 +1,142 @@
-# -*- coding: utf-8 -*-
-"""
-Run non-adaptive (baseline) self-assessment simulations.
-This script executes non-adaptive self-assessment simulations for both SSA and DSA modes based on the provided configuration file.
+"""Run non-adaptive (baseline) self-assessment simulations for SSA and DSA.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-# File: scripts/run_non_adaptive_sim.py
-# Author: Yuta Wakui
-# Date: 2026-02-14
-# Description: Run non-adaptive self-assessment simulations for SSA and DSA based on configuration.
-
-import os
-import pandas as pd
 import argparse
-import yaml
-import warnings
+import os
+from typing import Any, Dict, Optional, Tuple
 
-from datetime import datetime
-from typing import Any, Dict, List, Tuple, Optional
-from sklearn.model_selection import KFold, LeaveOneOut, StratifiedKFold
+import pandas as pd
 
-from adaptive_self_assessment.simulation.non_adaptive_ssa import run_non_adaptive_ssa_simulation
-from adaptive_self_assessment.simulation.non_adaptive_dsa import run_non_adaptive_dsa_simulation
-from adaptive_self_assessment.simulation.common import load_app_config, summarize_prediction_metrics, summarize_log_stats
+from adaptive_self_assessment.simulation.config import MODES, apply_mode, load_output_settings
+from adaptive_self_assessment.simulation.experiment import (
+    load_config,
+    load_experiment,
+    require_new_files,
+    reserve_run_id,
+    run_config_paths,
+    run_cross_validation,
+    save_run_config,
+    summarize_metrics,
+)
+from adaptive_self_assessment.simulation.metrics import summarize_fold_totals
 
 
 def _parse_args() -> argparse.Namespace:
+    """Parse command-line arguments.
+
+    Returns
+    -------
+    argparse.Namespace
+        Parsed arguments containing the configuration path.
+    """
     p = argparse.ArgumentParser()
     p.add_argument("--config", type=str, required=True, help="Path to the config file")
+    p.add_argument(
+        "--mode", choices=MODES, required=True,
+        help="Execution mode: ssa (single) or dsa (dual self-assessment)",
+    )
     return p.parse_args()
 
-def _load_config(config_path: str = "configs/config.yaml") -> Dict[str, Any]:
-    """
-    load configuration from a YAML file
 
-    Parameters:
+def run_non_adaptive_simulations(
+    config_path: str,
+    mode: str,
+) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
+    """Run cross-validated non-adaptive self-assessment simulations.
+
+    Parameters
     ----------
-    config_path: str
-        path to the configuration file (default: "configs/config.yaml")
-    Returns:
-    -------
-    cfg: Dict[str, Any]
-        configuration dictionary loaded from the file
-    """
-    with open(config_path, 'r', encoding='utf-8') as f:
-        cfg = yaml.safe_load(f)
-    return cfg
+    config_path : str
+        Path to the YAML configuration file.
+    mode : str
+        Execution mode ("ssa" or "dsa").
 
-def _calc_mean(df: pd.DataFrame, col: str) -> Optional[float]:
-    """
-    calculate the mean of a specified column in a DataFrame
-    Parameters:
-    -----------
-        df: pd.DataFrame
-            dataframe to calculate the mean from
-        col: str
-            column name to calculate the mean
-    Returns:
+    Returns
     -------
-        Optional[float]
-            mean value of the specified column, or None if the column does not exist or is empty
-        """
-    if col not in df.columns or df.empty:
-        return None
-    s = df[col].dropna()
-    if s.empty:
-        return None
-    return float(s.mean())
-
-def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Optional[pd.DataFrame]]:
-    """
-    run non-adaptive (baseline) self-assessment simulations based on the provided configuration file.
-    Parameters:
-    -----------
-        config_path: str
-            path to the configuration file
-    Returns:
-    -------
-        results_df: pd.DataFrame
-            summary of simulation results
-        logs_all_df: pd.DataFrame
-            detailed logs for all users (if saved), otherwise None
+    pd.DataFrame
+        Summary metrics for the full cross-validation run.
+    Optional[pd.DataFrame]
+        Combined respondent logs if log saving is enabled, otherwise None.
     """
 
     # load config
-    cfg = _load_config(config_path)
-    app = load_app_config(cfg)
-
-    # execution mode（SSA/DSA)
-    mode: str = str(cfg.get("mode", "ssa")).lower()
-    if mode not in ("ssa", "dsa"):
-        raise ValueError(f"Unsupported mode: {mode} (expected 'ssa' or 'dsa')")
-    
-    # choose ws config
-    if mode == "ssa":
-        ws = app.ssa_data
-        ra_col = ws.overall_col
-        sim_fn = run_non_adaptive_ssa_simulation
-    else:
-        ws = app.dsa_data
-        ra_col = ws.current_overall_col
-        sim_fn = run_non_adaptive_dsa_simulation
+    cfg = apply_mode(load_config(config_path), mode)
+    experiment = load_experiment(cfg)
+    app, mode = experiment.app, experiment.mode
 
     # model type
-    item_model_type = app.item_model.type
     overall_model_type = app.overall_model.type
 
     # thresholds
     RI_THRESHOLD: float = float(app.thresholds.ri)
-    ri_str = str(RI_THRESHOLD).replace(".", "p")    
+    ri_str = str(RI_THRESHOLD).replace(".", "p")
 
-    # data settings
-    input_path: str = ws.input_path
-    skill_name: str = app.common_data.skill_name
-    ignore_items: List[str] = app.common_data.ignore_items
+    skill_name = app.common_data.skill_name
+    cv = app.cv
 
-    if not input_path or not os.path.exists(input_path):
-        raise ValueError(f"Input path does not exist: {input_path}")
-
-    # CV settings
-    cv_method: str = app.cv.method
-    K: int = int(app.cv.folds)
-    stratified: bool = bool(app.cv.stratified)
-    random_seed: int = int(app.cv.random_seed)
-
-    if cv_method == "loo":
-        splitter = LeaveOneOut()
-    else:
-        splitter = (
-            StratifiedKFold(n_splits=K, shuffle=True, random_state=random_seed)
-            if stratified
-            else KFold(n_splits=K, shuffle=True, random_state=random_seed)
-        )
-
-    # execution ID for timestamped outputs
-    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-    # results saving settings
-    results_cfg = cfg.get("results", {}) or {}
-    save_csv: bool = bool(results_cfg.get("save_csv", True))
-    output_dir: str = str(results_cfg.get("output_dir", "outputs/results"))
-    out_timestamped: bool = bool(results_cfg.get("timestamped", True))
-    filename_suffix: str = str(results_cfg.get("filename_suffix", "")).strip()
-    save_fold_results: bool = bool(results_cfg.get("save_fold_results", False))
-    suffix = f"_{filename_suffix}" if filename_suffix else ""
-
-    # execution log saving settings
-    logging_cfg = cfg.get("logging", {}) or {}
-    save_logs = bool(logging_cfg.get("save_logs", True))
-    base_log_dir = str(logging_cfg.get("log_dir", "outputs/logs"))
-    timestamped = bool(logging_cfg.get("timestamped", True))
+    # output settings (omitted or null values use the defaults)
+    out = load_output_settings(cfg)
+    save_csv, save_fold_results, save_logs = out.save_csv, out.save_fold_results, out.save_logs
+    suffix = f"_{out.filename_suffix}" if out.filename_suffix else ""
 
     print(f"\n=== {mode.upper()} Non-Adaptive Simulation Started ===")
-    print(f"input: {input_path}")
+    print(f"input: {experiment.input_path}")
     print(f"skill: {skill_name}")
     print(f"model(overall): {overall_model_type}")
     print(f"thresholds: RI={RI_THRESHOLD}")
-    if cv_method == "loo":
-        print(f"cv: method=loo, seed={random_seed}")
+    if cv.method == "loo":
+        print(f"cv: method=loo, seed={cv.random_seed}")
     else:
-        print(f"cv: method=kfold, folds={K}, stratified={stratified}, seed={random_seed}")
+        print(
+            f"cv: method=kfold, folds={cv.folds}, stratified={cv.stratified}, "
+            f"seed={cv.random_seed}"
+        )
 
-    # load data
-    df = pd.read_csv(input_path)
-
-    # drop ignore_items columns
-    drop_cols = [col for col in ignore_items if col in df.columns]
-    if drop_cols:
-        df = df.drop(columns=drop_cols)
-        print(f"Dropped ignore_items columns: {drop_cols}")
+    if experiment.dropped_cols:
+        print(f"Dropped ignore_items columns: {experiment.dropped_cols}")
 
     print(f"\n==== {mode.upper()} Non-Adaptive: {skill_name} ====")
-    print(f"csv: {input_path}")
-    print(f"n_rows: {len(df)}, n_cols: {len(df.columns)}")
+    print(f"csv: {experiment.input_path}")
+    print(f"n_rows: {len(experiment.df)}, n_cols: {len(experiment.df.columns)}")
 
-    if ra_col not in df.columns:
-        raise ValueError(f"Label column '{ra_col}' not found in {input_path}.")
+    # Fix the output paths and refuse to overwrite earlier results before running.
+    results_dir = os.path.join(out.output_dir, mode, "non_adaptive_sim_results")
+    log_dir = os.path.join(out.log_dir, mode, "non_adaptive")
+    save_results = save_csv or save_fold_results
+    timestamped_parents = (
+        ([results_dir] if save_results and out.results_timestamped else [])
+        + ([log_dir] if save_logs and out.logs_timestamped else [])
+    )
+    run_id = reserve_run_id(timestamped_parents) if timestamped_parents else ""
+    subdir = os.path.join(results_dir, run_id) if out.results_timestamped else results_dir
+    log_subdir = os.path.join(log_dir, run_id) if out.logs_timestamped else log_dir
 
-    # for stratifiedKFold
-    if cv_method == "loo":
-        y = None
-        n_splits = len(df)
-    else:
-        y = df[ra_col].astype(int).values if stratified else None
-        n_splits = K
+    out_path = os.path.join(subdir, f"non_adaptive_{mode}_results_ri{ri_str}{suffix}.csv")
+    fold_out_path = os.path.join(
+        subdir, f"non_adaptive_{mode}_fold_results_ri{ri_str}{suffix}.csv"
+    )
+    log_out_path = os.path.join(
+        log_subdir, f"non_adaptive_{mode}_user_logs_ri{ri_str}{suffix}.csv"
+    )
+    config_name = f"non_adaptive_{mode}_config_ri{ri_str}{suffix}.yaml"
+    # The effective config is saved next to the results, or next to the logs if
+    # only logs are saved.
+    config_dir = subdir if save_results else log_subdir if save_logs else None
+    require_new_files(
+        ([out_path] if save_csv else [])
+        + ([fold_out_path] if save_fold_results else [])
+        + ([log_out_path] if save_logs else [])
+        + (run_config_paths(config_dir, config_name) if config_dir else [])
+    )
 
-    fold_results: List[Dict[str, Any]] = []
-    all_fold_results: List[Dict[str, Any]] = []
-    all_logs: List[pd.DataFrame] = []
-
-    # CV execution
-    for fold, (train_idx, test_idx) in enumerate(splitter.split(df, y), start=0):
-        print(f"---- {'LOO' if cv_method == 'loo' else 'Fold'} {fold+1}/{n_splits} ----")
-        train_df = df.iloc[train_idx].copy()
-        test_df = df.iloc[test_idx].copy()
-
-        sim_result, logs_df = sim_fn(train_df=train_df, test_df=test_df, cfg=cfg, fold=fold)
-
-        # store fold results
-        sim_result = dict(sim_result)
-        sim_result["fold"] = fold
-        sim_result["mode"] = mode
-        sim_result["csv_path"] = input_path
-        fold_results.append(sim_result)
-        all_logs.append(logs_df)
-
-    df_fold = pd.DataFrame(fold_results)
-
-    if save_fold_results:
-        all_fold_results.extend(fold_results)
-
-    # compute overall metrics
-    if cv_method == "loo":
-        # calculate metrics from all logs combined
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            logs_all = pd.concat(all_logs, ignore_index=True)
-        pred_logs = logs_all[["actual_ra", "predicted_ra", "is_confident"]].copy()
-
-        if mode == "ssa":
-            total_q = len(app.ssa_data.item_cols)
-        else:
-            total_q = len(app.dsa_data.current_item_cols)
-
-        pred_metrics = summarize_prediction_metrics(pred_logs)
-        log_stats = summarize_log_stats(logs_all, total_questions=total_q)
-
-        accuracy_over_threshold = pred_metrics.get("accuracy_over_threshold")
-        f1_macro_over_threshold = pred_metrics.get("f1_macro_over_threshold")
-        coverage_over_threshold = pred_metrics.get("coverage_over_threshold")
-        accuracy_all = pred_metrics.get("accuracy_all")
-        f1_macro_all = pred_metrics.get("f1_macro_all")
-
-        avg_answered_questions = log_stats.get("avg_answered_questions")
-        avg_complemented_questions = log_stats.get("avg_complemented_questions")
-        avg_complement_accuracy = log_stats.get("avg_complement_accuracy")
-        avg_reduction_rate = log_stats.get("reduction_rate")
-        avg_response_time = log_stats.get("avg_response_time")
-
-    else:
-        # calculate mean metrics across folds
-        total_q = _calc_mean(df_fold, "total_questions")
-        avg_answered_questions = _calc_mean(df_fold, "avg_answered_questions")
-        avg_complemented_questions = _calc_mean(df_fold, "avg_complemented_questions")
-        avg_complement_accuracy = _calc_mean(df_fold, "avg_complement_accuracy")
-        avg_reduction_rate = _calc_mean(df_fold, "reduction_rate")
-        accuracy_over_threshold = _calc_mean(df_fold, "accuracy_over_threshold")
-        f1_macro_over_threshold = _calc_mean(df_fold, "f1_macro_over_threshold")
-        coverage_over_threshold = _calc_mean(df_fold, "coverage_over_threshold")
-        accuracy_all = _calc_mean(df_fold, "accuracy_all")
-        f1_macro_all = _calc_mean(df_fold, "f1_macro_all")
-        avg_response_time = _calc_mean(df_fold, "avg_response_time")
+    result = run_cross_validation(experiment, cfg, adaptive=False, show_progress=True)
+    df_fold = result.folds
 
     # summarize results
-    row = {
+    row: Dict[str, Any] = {
         "mode": mode,
         "skill_name": skill_name,
         "item_model": None,
@@ -263,19 +144,11 @@ def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Option
         "selection_strategy": None,
         "RC_THRESHOLD": None,
         "RI_THRESHOLD": RI_THRESHOLD,
-        "cv_method": cv_method,
-        "num_folds": n_splits,
-        "total_questions": total_q,
-        "avg_answered_questions": avg_answered_questions,
-        "avg_complemented_questions": avg_complemented_questions,
-        "avg_complement_accuracy": avg_complement_accuracy,
-        "avg_reduction_rate": avg_reduction_rate,
-        "accuracy_over_threshold": accuracy_over_threshold,
-        "f1_macro_over_threshold": f1_macro_over_threshold,
-        "coverage_over_threshold": coverage_over_threshold,
-        "accuracy_all": accuracy_all,
-        "f1_macro_all": f1_macro_all,
-        "avg_response_time": avg_response_time,
+        "cv_method": cv.method,
+        "cv_seed": cv.random_seed,
+        "num_folds": len(experiment.splits),
+        **summarize_metrics(experiment, result),
+        **summarize_fold_totals(df_fold),
     }
 
     results_df = pd.DataFrame([row])
@@ -285,48 +158,28 @@ def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Option
     print(f"accuracy_all: {results_df['accuracy_all'].iloc[0]:.4f}")
     print(f"f1_macro_all: {results_df['f1_macro_all'].iloc[0]:.4f}")
 
-    # output directory
-    subdir = os.path.join(output_dir, mode, "non_adaptive_sim_results")
-    if out_timestamped:
-        subdir = os.path.join(subdir, run_id)
-
     # save results CSV
     if save_csv:
         os.makedirs(subdir, exist_ok=True)
-
-        # save summary results
-        out_name = f"non_adaptive_{mode}_results_ri{ri_str}{suffix}.csv"
-        out_path = os.path.join(subdir, out_name)
         results_df.to_csv(out_path, index=False)
         print(f"\nSaved results to: {out_path}")
 
     # save fold results CSV
-    if save_fold_results and all_fold_results:
+    if save_fold_results:
         os.makedirs(subdir, exist_ok=True)
-
-        fold_df = pd.DataFrame(all_fold_results)
-        fold_out_name = f"non_adaptive_{mode}_fold_results_ri{ri_str}{suffix}.csv"
-        fold_out_path = os.path.join(subdir, fold_out_name)
-        fold_df.to_csv(fold_out_path, index=False)
+        df_fold.to_csv(fold_out_path, index=False)
         print(f"Saved fold results to: {fold_out_path}")
 
     # save user logs
-    logs_all_df = None
-    if save_logs and all_logs:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", FutureWarning)
-            logs_all_df = pd.concat(all_logs, ignore_index=True)
-
-        log_subdir = os.path.join(base_log_dir, mode, "non_adaptive")
-        if timestamped:
-            log_subdir = os.path.join(log_subdir, run_id)
-
+    logs_all_df: Optional[pd.DataFrame] = None
+    if save_logs:
+        logs_all_df = result.logs
         os.makedirs(log_subdir, exist_ok=True)
-
-        log_out_name = f"non_adaptive_{mode}_user_logs_ri{ri_str}{suffix}.csv"
-        log_out_path = os.path.join(log_subdir, log_out_name)
         logs_all_df.to_csv(log_out_path, index=False)
         print(f"Saved user logs to: {log_out_path}")
+
+    if config_dir:
+        save_run_config(cfg, config_dir, config_name)
 
     print(f"\n=== {mode.upper()} Non-Adaptive Simulation Completed ===")
     return results_df, logs_all_df
@@ -334,4 +187,4 @@ def run_non_adaptive_simulations(config_path: str) -> Tuple[pd.DataFrame, Option
 
 if __name__ == "__main__":
     args = _parse_args()
-    run_non_adaptive_simulations(config_path=args.config)
+    run_non_adaptive_simulations(config_path=args.config, mode=args.mode)

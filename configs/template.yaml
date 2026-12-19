@@ -1,92 +1,105 @@
-# =================================================================
-# Adaptive Self-Assessment Simulation Template Config
-# =================================================================
+# Adaptive Self-Assessment Simulation Configuration Template
 
-# --------------------
-# Execution mode
-# --------------------
-mode: "ssa" # ssa = use data.ssa / dsa = use data.dsa
-
-# --------------------
 # Data settings
-# --------------------
 data:
-  # Common settings
-  common: 
-    skill_name: "skill_name" # Skill name (used in logs and outputs)
-    id_col: "ID" # Identifier column name
-    ignore_items: # Columns to ignore (optional)
-    - "ignore_col_1"
-    - "ignore_col_2"
+  common:
+    skill_name: "your_skill"
+    id_col: "ID"
+    ignore_items:
+      - "ignore_col_1"
+      - "ignore_col_2"
+    min_class_ratio: 0.025
 
-  # Single-session data (SSA)
   ssa:
-    input_path: "data/your_ssa.csv" # SSA data file path (CSV format)
-    overall_col: "assessment-result" # Overall evaluation column (ground-truth label)
-    item_cols: # Checklist item columns (categorical or binary values)
-    - "item-1"
-    - "item-2"
-    - "item-3"
+    input_path: "data/your_ssa.csv"
+    overall_col: "assessment-result"
+    item_cols:
+      - "item-1"
+      - "item-2"
+      - "item-3"
 
-  # Two-session data (DSA)
   dsa:
-    input_path: "data/your_dsa.csv" # DSA data file path (CSV format)
-    current_overall_col: "current-assessment-result" # Current overall evaluation column
-    past_overall_col: "past-assessment-result" # Previous overall evaluation column
-    past_item_cols:  # Previous checklist item columns (categorical or binary values)
+    input_path: "data/your_dsa.csv"
+    past_overall_col: "past-assessment-result"
+    current_overall_col: "current-assessment-result"
+    past_item_cols:
       - "past_item_1"
       - "past_item_2"
-    current_item_cols: # Current checklist item columns (categorical or binary values)
+    current_item_cols:
       - "current_item_1"
       - "current_item_2"
 
-# --------------------
-# Model settings
-# --------------------
+# Prediction models
+# Supported types: "logistic_regression", "random_forest"
 model:
-  # Unanswered-item prediction model settings
   item_model:
-    type: "logistic_regression" # Supported models: "logistic_regression" or "random_forest"
-    params: {} # Model parameters (optional)
+    type: "logistic_regression"
+    params: {}
+    # Optional hyperparameter grid
+    # param_grid:
+    #   logistic_regression:
+    #     C: [0.01, 0.1, 1.0, 10.0]
+    #     class_weight: [null, "balanced"]
+    #   random_forest:
+    #     n_estimators: [50, 100, 200]
+    #     max_depth: [null, 5, 10]
+    #     class_weight: [null, "balanced"]
 
-  # Overall evaluation prediction model settings
   overall_model:
-    type: "logistic_regression" # Supported models: "logistic_regression" or "random_forest"
-    params: {} # Model parameters (optional)
+    type: "logistic_regression"
+    params: {}
+    # Optional hyperparameter grid
+    # param_grid:
+    #   logistic_regression:
+    #     C: [0.01, 0.1, 1.0, 10.0]
+    #     class_weight: [null, "balanced"]
+    #   random_forest:
+    #     n_estimators: [50, 100, 200]
+    #     max_depth: [null, 5, 10]
+    #     class_weight: [null, "balanced"]
 
-# --------------------
-# Threshold settings
-# --------------------
+# Confidence thresholds
 thresholds:
-  RC: 0.80 # Confidence threshold for imputation
-  RI: 0.70 # Confidence threshold for overall evaluation prediction
+  RC: 0.80  # Item imputation
+  RI: 0.70  # Overall assessment prediction
+  # Optional threshold grids
+  # rc_grid: [0.60, 0.70, 0.80, 0.90]
+  # ri_grid: [0.50, 0.60, 0.70, 0.80]
 
-# --------------------
-# Cross-validation settings
-# --------------------
+# Cross-validation
 cv:
-  method: "kfold" # Cross-validation method: "kfold" or "loo" (Leave-One-Out)
-  folds: 5 # Number of folds (for kfold)
-  stratified: true # Whether to use stratified splitting (for kfold)
-  random_seed: 42 # Random seed
+  method: "kfold"  # "kfold" or "loo"
+  folds: 5
+  stratified: true
+  random_seed: 42
 
-# --------------------
-# Question selection method
-# --------------------
+# Question selection
+# Available strategies:
+#   random
+#   rubric_based_maxrev
+#   rubric_based_mrmr
+#   inter_item_relevance_all
+#   inter_item_relevance_unanswered
+#   inter_item_mrmr_unanswered
+#   rubric_based_ig
+#   inter_item_ig_unanswered
 question_selection:
-  strategy: "random" # Selection strategy: "random" / "rubric_based_maxrev" / "rubric_based_mrmr" / "inter_item_relevance_all" / "inter_item_relevance_unanswered" / "inter_item_mrmr_unanswered"
+  strategy: "random"
+  # Optional settings for the IG strategies (defaults shown)
+  # information_gain:
+  #   masks_per_row: 8
+  #   model_params: {}
 
-# --------------------
-# Output settings
-# --------------------
-logging: # Logging settings
-  save_logs: true # Whether to save logs
-  log_dir: "outputs/logs" # Log output directory
-  timestamped: true # Whether to create a timestamped directory
+# Simulation logs
+logging:
+  save_logs: true
+  log_dir: "outputs/logs"
+  timestamped: true
 
-results: # Result settings
-  save_csv: true # Whether to save results as CSV
-  output_dir: "outputs/results" # Result output directory
-  timestamped: true # Whether to create a timestamped directory
-  filename_suffix: "act" # Result filename suffix
-  save_fold_results: true # Whether to save per-fold results
+# Evaluation results
+results:
+  save_csv: true
+  output_dir: "outputs/results"
+  timestamped: true
+  filename_suffix: "your_skill"
+  save_fold_results: true
