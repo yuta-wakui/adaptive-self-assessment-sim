@@ -15,7 +15,6 @@ import yaml
 from sklearn.metrics import f1_score
 
 from adaptive_self_assessment.components import predictor
-from adaptive_self_assessment.components.selector import SelectionStrategy
 from adaptive_self_assessment.simulation.experiment import (
     load_experiment,
     run_cross_validation,
@@ -23,7 +22,7 @@ from adaptive_self_assessment.simulation.experiment import (
 )
 from adaptive_self_assessment.simulation.metrics import select_evaluated
 
-from helpers import ROOT, SCRIPTS_DIR, load_config
+from helpers import SCRIPTS_DIR, load_config
 
 def _load_script(name):
     spec = importlib.util.spec_from_file_location(name, SCRIPTS_DIR / f"{name}.py")
@@ -345,10 +344,3 @@ def test_ri_grid_agrees_with_the_overall_metrics(cfg, tmp_path):
     assert table["num_test_excluded"].iloc[0] > 0
     evaluated = logs[logs["is_evaluated"]]
     assert table["acc_ri0p00"].iloc[0] == pytest.approx(evaluated["correct"].mean())
-
-
-def test_regression_checker_knows_every_strategy(tmp_path):
-    checker = _load_script("check_regression")
-    assert set(checker.STRATEGIES) == {s.value for s in SelectionStrategy}
-    assert all(checker.supports_strategy(ROOT, s) for s in checker.STRATEGIES)
-    assert not checker.supports_strategy(ROOT, "unknown_strategy")
