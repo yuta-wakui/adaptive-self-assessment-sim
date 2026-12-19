@@ -6,6 +6,11 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+# Python build and distribution
+build/
+dist/
+*.egg-info/
+
 # pytest
 .pytest_cache/
 
