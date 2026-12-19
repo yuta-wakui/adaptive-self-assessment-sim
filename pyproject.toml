@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "adaptive-self-assessment-sim"
-version = "0.0.1"
+version = "0.1.0"
 description = "A simulation framework for machine-learning-driven adaptive self-assessment"
 readme = "README.md"
 authors = [
@@ -46,7 +46,6 @@ include = [
 exclude = [
   "/configs/soft_skills",
   "/configs/kaggle",
-  "/scripts/check_regression.py",
 ]
 
 [tool.pytest.ini_options]
