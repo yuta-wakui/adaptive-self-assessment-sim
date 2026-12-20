@@ -136,8 +136,9 @@ def summarize_fold_totals(df_fold: pd.DataFrame) -> Dict[str, Any]:
     -------
     Dict[str, Any]
         Imputation accuracy pooled over all imputed responses, the mean selection
-        preparation time per fold, and the numbers of evaluated and excluded
-        respondents if recorded.
+        preparation time per fold, the numbers of evaluated and excluded
+        respondents, and the numbers of loaded rows and rows removed for
+        missing values if recorded.
     """
     num_complemented = int(df_fold["num_complemented_total"].sum())
     num_correct = int(df_fold["num_complemented_correct"].sum())
@@ -155,6 +156,10 @@ def summarize_fold_totals(df_fold: pd.DataFrame) -> Dict[str, Any]:
     for col in ("num_test_evaluated", "num_test_excluded"):
         if col in df_fold.columns:
             result[col] = int(df_fold[col].sum())
+    # Data-level counts, identical in every fold.
+    for col in ("num_rows_loaded", "num_rows_removed_missing"):
+        if col in df_fold.columns:
+            result[col] = int(df_fold[col].iloc[0])
     return result
 
 def summarize_prediction_metrics(

@@ -1,4 +1,9 @@
-"""Fold-level handling of rare overall score classes.
+"""Data preprocessing: missing-value removal and rare overall score classes.
+
+Rows with a missing value in any column used by the simulation are removed
+when the data are loaded, before the cross-validation splits. Whether a row is
+removed depends only on that row, so no information is shared between
+training and test data.
 
 Classes below the configured minimum class proportion are excluded
 from the target classes. They are identified using only the training
@@ -10,9 +15,56 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple
 
 import pandas as pd
+
+
+def remove_missing_rows(
+    df: pd.DataFrame,
+    columns: Sequence[str],
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Remove rows with a missing value in any of the used columns.
+
+    Missing values in other columns do not remove a row. Used columns that
+    were read as floating point only because of missing values are converted
+    back to integers when all retained values are whole numbers.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Loaded data. It is not modified.
+    columns : Sequence[str]
+        Columns used by the simulation.
+
+    Returns
+    -------
+    pd.DataFrame
+        Retained rows in their original order, with a new default index.
+    pd.DataFrame
+        Removed rows, with their original index.
+
+    Raises
+    ------
+    ValueError
+        If a used column is not in the data or no rows remain.
+    """
+    absent = [c for c in columns if c not in df.columns]
+    if absent:
+        raise ValueError(f"Columns not found in the data: {absent}")
+    missing = df[list(columns)].isna().any(axis=1)
+    removed = df[missing].copy()
+    out = df[~missing].reset_index(drop=True)
+    if out.empty:
+        raise ValueError(
+            f"No rows remain after removing rows with missing values "
+            f"({len(df)} rows loaded)."
+        )
+    for col in columns:
+        values = out[col]
+        if pd.api.types.is_float_dtype(values) and (values % 1 == 0).all():
+            out[col] = values.astype("int64")
+    return out, removed
 
 
 def remove_rare_classes(
