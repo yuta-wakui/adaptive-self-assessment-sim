@@ -1,4 +1,4 @@
-"""Unit tests for fold-level handling of rare overall score classes.
+"""Unit tests for missing-value removal and rare overall score classes.
 
 Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
@@ -13,9 +13,47 @@ from adaptive_self_assessment.simulation.metrics import (
 )
 from adaptive_self_assessment.simulation.preprocessing import (
     mark_evaluated,
+    remove_missing_rows,
     remove_rare_classes,
     require_multiple_classes,
 )
+
+
+def test_missing_rows_are_removed_only_for_used_columns():
+    raw = pd.DataFrame({
+        "id": [1, 2, 3, 4],
+        "y": [1, None, 2, 1],
+        "q1": [0, 1, 2, None],
+        "note": [None, 5, 6, 7],
+    })
+    out, removed = remove_missing_rows(raw, ["id", "y", "q1"])
+    assert out["id"].tolist() == [1, 3]
+    assert out.index.tolist() == [0, 1]
+    assert removed["id"].tolist() == [2, 4]
+    assert out["note"].isna().tolist() == [True, False]
+    assert raw["y"].isna().sum() == 1  # input unchanged
+
+
+def test_columns_read_as_float_because_of_missing_values_become_integers():
+    raw = pd.DataFrame({"y": [1, None, 2], "x": [0.5, 1.0, 1.5]})
+    out, _ = remove_missing_rows(raw, ["y", "x"])
+    assert out["y"].dtype == "int64" and out["y"].tolist() == [1, 2]
+    assert out["x"].dtype == "float64"
+
+
+def test_data_without_missing_values_are_unchanged():
+    raw = pd.DataFrame({"y": [1, 2, 1], "q1": [0, 1, 2]})
+    out, removed = remove_missing_rows(raw, ["y", "q1"])
+    pd.testing.assert_frame_equal(out, raw)
+    assert removed.empty
+
+
+def test_absent_column_or_no_remaining_rows_is_an_error():
+    raw = pd.DataFrame({"y": [None, None], "q1": [0, 1]})
+    with pytest.raises(ValueError, match="not found"):
+        remove_missing_rows(raw, ["y", "q2"])
+    with pytest.raises(ValueError, match="No rows remain"):
+        remove_missing_rows(raw, ["y", "q1"])
 
 
 @pytest.fixture

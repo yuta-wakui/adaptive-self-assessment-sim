@@ -46,6 +46,32 @@ def _use_rows(cfg, tmp_path, n):
     df.to_csv(data["input_path"], index=False)
 
 
+@pytest.mark.parametrize("mode", ["ssa", "dsa"])
+def test_rows_with_missing_used_values_are_removed_before_the_splits(cfg, tmp_path, mode):
+    cfg["mode"] = mode
+    data = cfg["data"][mode]
+    df = pd.read_csv(data["input_path"]).head(30)
+    id_col = cfg["data"]["common"]["id_col"]
+    past_item = data["item_cols"][0] if mode == "ssa" else data["past_item_cols"][0]
+    ignored = next(c for c in cfg["data"]["common"]["ignore_items"] if c in df.columns)
+    df = df.astype({past_item: float, ignored: float})
+    df.loc[3, past_item] = np.nan
+    df.loc[7, ignored] = np.nan  # ignored columns never remove a row
+    data["input_path"] = str(tmp_path / "data.csv")
+    df.to_csv(data["input_path"], index=False)
+
+    experiment = load_experiment(cfg)
+    assert experiment.num_rows_loaded == 30
+    assert experiment.removed_missing_ids == [df.loc[3, id_col]]
+    assert len(experiment.df) == 29
+    assert experiment.df[past_item].dtype == "int64"
+    assert sum(len(test) for _, test in experiment.splits) == 29
+
+    folds = run_cross_validation(experiment, cfg).folds
+    assert (folds["num_rows_loaded"] == 30).all()
+    assert (folds["num_rows_removed_missing"] == 1).all()
+
+
 def test_splits_depend_only_on_data_and_cv_settings(cfg):
     first = load_experiment(cfg).splits
     cfg["question_selection"]["strategy"] = "rubric_based_mrmr"

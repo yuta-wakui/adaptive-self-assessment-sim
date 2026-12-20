@@ -42,6 +42,7 @@ from adaptive_self_assessment.simulation.non_adaptive_dsa import (
 from adaptive_self_assessment.simulation.non_adaptive_ssa import (
     run_non_adaptive_ssa_simulation,
 )
+from adaptive_self_assessment.simulation.preprocessing import remove_missing_rows
 
 # Libraries that can affect numerical results.
 RECORDED_PACKAGES = ("numpy", "pandas", "scikit-learn", "scipy")
@@ -60,9 +61,14 @@ class Experiment:
     input_path : str
         Path to the assessment data.
     df : pd.DataFrame
-        Assessment data without the ignored columns.
+        Assessment data without the ignored columns and without rows that have
+        a missing value in a used column.
     dropped_cols : List[str]
         Ignored columns removed from the data.
+    num_rows_loaded : int
+        Number of rows in the input file.
+    removed_missing_ids : List[Any]
+        Respondent IDs of the rows removed for missing values, in file order.
     num_items : int
         Number of current checklist items.
     splits : List[Tuple[np.ndarray, np.ndarray]]
@@ -74,6 +80,8 @@ class Experiment:
     input_path: str
     df: pd.DataFrame
     dropped_cols: List[str]
+    num_rows_loaded: int
+    removed_missing_ids: List[Any]
     num_items: int
     splits: List[Tuple[np.ndarray, np.ndarray]]
 
@@ -135,10 +143,15 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
     Experiment
         Data and splits for the configured mode.
 
+    Rows with a missing value in any used column (the respondent ID, the
+    overall scores and the checklist items of the mode) are removed before the
+    splits. Ignored columns are dropped first, so they never remove a row.
+
     Raises
     ------
     ValueError
-        If the configuration, the mode, the data path or the label is invalid.
+        If the configuration, the mode, the data path or the label is invalid,
+        a used column is missing from the data, or no rows remain.
     """
     app = load_app_config(cfg)
     if "mode" not in cfg:
@@ -147,13 +160,20 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
     if mode not in MODES:
         raise ValueError(f"Unsupported mode: {mode} (expected one of {MODES})")
 
+    id_col = app.common_data.id_col
     if mode == "ssa":
         input_path = app.ssa_data.input_path
         overall_col, item_cols = app.ssa_data.overall_col, app.ssa_data.item_cols
+        used_cols = [id_col, overall_col, *item_cols]
     else:
-        input_path = app.dsa_data.input_path
-        overall_col = app.dsa_data.current_overall_col
-        item_cols = app.dsa_data.current_item_cols
+        dsa = app.dsa_data
+        input_path = dsa.input_path
+        overall_col = dsa.current_overall_col
+        item_cols = dsa.current_item_cols
+        used_cols = [
+            id_col, dsa.past_overall_col, overall_col,
+            *dsa.past_item_cols, *item_cols,
+        ]
     if not input_path or not os.path.exists(input_path):
         raise ValueError(f"Input path does not exist: {input_path}")
 
@@ -162,6 +182,8 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
     df = df.drop(columns=dropped_cols)
     if overall_col not in df.columns:
         raise ValueError(f"Label column '{overall_col}' not found in {input_path}")
+    num_rows_loaded = len(df)
+    df, removed = remove_missing_rows(df, used_cols)
 
     cv = app.cv
     y = None
@@ -179,6 +201,8 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
         input_path=input_path,
         df=df,
         dropped_cols=dropped_cols,
+        num_rows_loaded=num_rows_loaded,
+        removed_missing_ids=removed[id_col].tolist(),
         num_items=len(item_cols),
         splits=list(splitter.split(df, y)),
     )
@@ -278,6 +302,8 @@ def run_cross_validation(
             "cv_seed": experiment.app.cv.random_seed,
             "mode": experiment.mode,
             "csv_path": experiment.input_path,
+            "num_rows_loaded": experiment.num_rows_loaded,
+            "num_rows_removed_missing": len(experiment.removed_missing_ids),
         })
         all_logs.append(logs)
 

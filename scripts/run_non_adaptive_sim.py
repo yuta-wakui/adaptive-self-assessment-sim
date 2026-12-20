@@ -97,6 +97,12 @@ def run_non_adaptive_simulations(
 
     if experiment.dropped_cols:
         print(f"Dropped ignore_items columns: {experiment.dropped_cols}")
+    if experiment.removed_missing_ids:
+        print(
+            f"Removed {len(experiment.removed_missing_ids)} of "
+            f"{experiment.num_rows_loaded} rows with missing values "
+            f"(IDs: {experiment.removed_missing_ids})"
+        )
 
     print(f"\n==== {mode.upper()} Non-Adaptive: {skill_name} ====")
     print(f"csv: {experiment.input_path}")
