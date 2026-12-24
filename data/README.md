@@ -7,14 +7,28 @@ This directory contains sample datasets for running simulations.
 ```
 data
     ├── README.md
-    └── sample
+    ├── sample
+    │   ├── ssa
+    │   │   └── ssa_data_sample.csv
+    │   └── dsa
+    │       └── dsa_data_sample.csv
+    └── matched
+        ├── sample_summary.csv
+        ├── sample_removed_rows.csv
         ├── ssa
-            └──ssa_data_sample.csv
+        │   └── sample
+        │       └── sample.csv
         └── dsa
-            └──dsa_data_sample.csv
+            └── sample
+                └── sample.csv
 ```
 
 - `sample/` : Public toy datasets for quick testing.
+- `raw/ssa/`, `raw/dsa/` : Local input datasets, one folder per dataset (not tracked).
+- `matched/ssa/`, `matched/dsa/` : Matched SSA and Matched DSA built by
+  [notebooks/prepare_matched_datasets.ipynb](../notebooks/prepare_matched_datasets.ipynb),
+  with the summary and the removed rows of each dataset in `matched/`.
+  Only the files built from the public sample (`sample`) are tracked.
 - Real datasets are not included in this repository.
 
 ---

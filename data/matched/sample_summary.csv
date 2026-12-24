@@ -1,0 +1,2 @@
+ability,input_path,n_before,n_after,n_removed,removed_ratio,n_missing_cells,columns_with_missing,n_duplicate_ids,identical_to_input
+sample,data/sample/dsa/dsa_data_sample.csv,100,100,0,0.0,0,,0,True
