@@ -172,6 +172,22 @@ For DSA, previous assessment values are also included.
 
 No question selection or item imputation is performed. The baseline provides a reference for evaluating the trade-off between question reduction and overall assessment prediction performance.
 
+### 4. Prepare Matched datasets (optional)
+
+To compare SSA and DSA on the same respondents, build the Matched datasets with
+[notebooks/prepare_matched_datasets.ipynb](notebooks/prepare_matched_datasets.ipynb):
+
+1. Open the notebook in Jupyter or VS Code, with a kernel from the environment set up above.
+2. In the settings cell, set `DATASET_ID` and list every ability in `ABILITIES` with its
+   experiment configuration and its DSA CSV file. The defaults process the public sample.
+3. Run all cells.
+
+The notebook imports the package from `src/` when it is not installed in the kernel.
+Clear the outputs before committing the notebook, so that no data values are stored in it.
+
+See [Matched datasets](#matched-datasets) for what the notebook builds and how to run
+the simulation on the results.
+
 ## Simulation configuration
 
 ### Dataset placement
@@ -754,6 +770,7 @@ The `jobs` column records the parallel execution setting.
 | `scripts/cmp_strategies.py` | Question selection strategy comparison |
 | `scripts/cmp_thresholds.py` | Confidence threshold comparison |
 | `scripts/cmp_params.py` | Model parameter comparison |
+| `notebooks/prepare_matched_datasets.ipynb` | Matched SSA and Matched DSA dataset preparation |
 | `simulation/adaptive_ssa.py` | Adaptive simulation for SSA |
 | `simulation/adaptive_dsa.py` | Adaptive simulation for DSA |
 | `simulation/non_adaptive_ssa.py` | Non-adaptive baseline for SSA |
