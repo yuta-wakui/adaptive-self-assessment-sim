@@ -182,6 +182,40 @@ Files can be placed anywhere, but the `data/` directory is recommended.
 
 See [data/README.md](data/README.md) for dataset documentation.
 
+### Matched datasets
+
+To measure the effect of past data, SSA and DSA can be run on the same respondents.
+[notebooks/prepare_matched_datasets.ipynb](notebooks/prepare_matched_datasets.ipynb)
+builds, for every ability listed in its settings, a Matched DSA and a Matched SSA from
+the ability's DSA file, given by any path. By default it processes the public sample
+(`configs/config.yaml` and `data/sample/dsa/dsa_data_sample.csv`). The outputs are written to
+`data/matched/dsa/<dataset_id>/` and `data/matched/ssa/<dataset_id>/`:
+
+- The Matched DSA keeps the DSA rows with no missing respondent ID, past or current
+  overall score, or past or current checklist item. Values are never imputed.
+- The Matched SSA holds the respondent ID, the current overall score and the current
+  checklist items of the same rows, in the same order, under the DSA column names.
+
+The column names come from the experiment configuration of each ability. The notebook
+stops if a response value is not an integer in the valid range, and records the counts
+of removed rows in `data/matched/<dataset_id>_summary.csv`.
+Rare classes are still excluded inside each fold by the simulation.
+
+Run both modes with one configuration whose `data.ssa` and `data.dsa` point at the
+matched files, so that they share the splits, models and seed. For the sample:
+
+```yaml
+data:
+  ssa:
+    input_path: "data/matched/ssa/sample/sample.csv"
+    overall_col: "current_overall_score"
+    item_cols: ["current_item_1", "current_item_2", ...]
+  dsa:
+    input_path: "data/matched/dsa/sample/sample.csv"
+cv:
+  method: "loo"
+```
+
 ### YAML parameters
 
 | Section | Parameter | Type | Description |

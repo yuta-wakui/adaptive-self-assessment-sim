@@ -35,12 +35,19 @@ data/*
 !data/README.md
 !data/sample/
 !data/sample/**
+!data/matched/
+data/matched/**
+!data/matched/*/
+!data/matched/*/sample/
+!data/matched/*/sample/**
+!data/matched/sample_*.csv
 
 # Local development scripts
 scripts/check_regression.py
 
-# Notebooks
-notebooks/
+# Notebooks (local only, except the shared preprocessing notebook)
+notebooks/*
+!notebooks/prepare_matched_datasets.ipynb
 
 # Experiment outputs
 outputs/
