@@ -142,6 +142,16 @@ def test_pooled_accuracy_across_folds_uses_counts():
     assert summarize_fold_totals(folds)["pooled_complement_accuracy"] == 0.5
 
 
+def test_fold_totals_report_the_class_merge_once_for_the_data():
+    folds = pd.DataFrame([summarize_log_stats(_logs([1], [1.0]), 10)] * 2)
+    assert "merged_classes" not in summarize_fold_totals(folds)
+    folds["merged_classes"] = '{"1": 2}'
+    folds["class_counts_before_merge"] = '{"1": 2, "2": 30}'
+    totals = summarize_fold_totals(folds)
+    assert totals["merged_classes"] == '{"1": 2}'
+    assert totals["class_counts_before_merge"] == '{"1": 2, "2": 30}'
+
+
 def test_times_include_excluded_respondents_and_sum_fitting_per_fold():
     logs = pd.DataFrame({
         "fold": [0, 0, 1, 1],

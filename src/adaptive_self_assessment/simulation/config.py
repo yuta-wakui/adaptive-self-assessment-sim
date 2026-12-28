@@ -44,6 +44,7 @@ class CommonDataConfig:
     id_col: str = "ID"
     ignore_items: List[str] = field(default_factory=list)
     min_class_ratio: Optional[float] = None
+    merge_min_count: Optional[int] = None
 
 @dataclass(frozen=True)
 class SSADataConfig:
@@ -99,7 +100,10 @@ CONFIG_KEYS: Dict[str, Tuple[str, ...]] = {
         "question_selection", "logging", "results",
     ),
     "data": ("common", "ssa", "dsa"),
-    "data.common": ("skill_name", "id_col", "ignore_items", "min_class_ratio"),
+    "data.common": (
+        "skill_name", "id_col", "ignore_items", "min_class_ratio", "merge_rare_classes",
+    ),
+    "data.common.merge_rare_classes": ("min_count",),
     "data.ssa": ("input_path", "overall_col", "item_cols"),
     "data.dsa": (
         "input_path", "past_overall_col", "past_item_cols",
@@ -264,6 +268,20 @@ def _load_min_class_ratio(common: Dict[str, Any]) -> Optional[float]:
         raise ValueError(f"data.common.min_class_ratio must be in (0, 1): {ratio}")
     return ratio
 
+def _load_merge_min_count(common: Dict[str, Any]) -> Optional[int]:
+    """Return the minimum class size for merging rare classes, or None if disabled."""
+    merge = common.get("merge_rare_classes")
+    if merge is None:
+        return None
+    if merge.get("min_count") is None:
+        raise ValueError("data.common.merge_rare_classes.min_count must be set.")
+    count = _require_integer(merge["min_count"], "data.common.merge_rare_classes.min_count")
+    if count < 1:
+        raise ValueError(
+            f"data.common.merge_rare_classes.min_count must be >= 1: {count}"
+        )
+    return count
+
 def validate_distinct_columns(section: str, columns: Sequence[str]) -> None:
     """Require each column to have a single role within an assessment mode.
 
@@ -368,6 +386,7 @@ def load_common_data_config(cfg: Dict[str, Any]) -> CommonDataConfig:
         id_col=_optional(common, "id_col", "ID", str, name),
         ignore_items=_load_column_list(common, "ignore_items", name),
         min_class_ratio=_load_min_class_ratio(common),
+        merge_min_count=_load_merge_min_count(common),
     )
 
 def load_ssa_data_config(cfg: Dict[str, Any]) -> SSADataConfig:
