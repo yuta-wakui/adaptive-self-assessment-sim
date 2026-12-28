@@ -112,6 +112,7 @@ def test_optional_sections_may_be_omitted_or_empty(cfg):
     "threshold",
     "data.sssa",
     "data.common.ignore_item",
+    "data.common.merge_rare_class",
     "data.ssa.items",
     "data.ssa.preprocessing",
     "data.dsa.current_items",
@@ -149,6 +150,13 @@ def test_unknown_keys_are_rejected(cfg, path):
     ("data.common.min_class_ratio", "0.025", "must be a number"),
     ("data.common.min_class_ratio", 0, r"\(0, 1\)"),
     ("data.common.min_class_ratio", 2.5, r"\(0, 1\)"),
+    ("data.common.merge_rare_classes", 10, "must be a mapping"),
+    ("data.common.merge_rare_classes", {}, "min_count must be set"),
+    ("data.common.merge_rare_classes", {"min_count": None}, "min_count must be set"),
+    ("data.common.merge_rare_classes", {"min_count": "10"}, "must be an integer"),
+    ("data.common.merge_rare_classes", {"min_count": True}, "must be an integer"),
+    ("data.common.merge_rare_classes", {"min_count": 2.5}, "must be an integer"),
+    ("data.common.merge_rare_classes", {"min_count": 0}, ">= 1"),
     ("data.ssa.item_cols", "q1", "must be a list"),
     ("data.dsa.past_item_cols", "p1", "must be a list"),
 ])
@@ -255,3 +263,20 @@ def test_output_settings_keep_false_and_given_values():
 def test_output_settings_of_the_wrong_type_are_rejected():
     with pytest.raises(ValueError, match="results.save_csv must be a boolean"):
         load_output_settings({"results": {"save_csv": "false"}})
+
+
+def test_class_merging_is_disabled_unless_configured(cfg):
+    assert load_app_config(cfg).common_data.merge_min_count is None
+    assert load_app_config(
+        _set(cfg, "data.common.merge_rare_classes", None)
+    ).common_data.merge_min_count is None
+
+
+def test_minimum_class_size_for_merging_is_loaded(cfg):
+    app = load_app_config(_set(cfg, "data.common.merge_rare_classes", {"min_count": 10}))
+    assert app.common_data.merge_min_count == 10
+
+
+def test_unknown_keys_of_class_merging_are_rejected(cfg):
+    with pytest.raises(ValueError, match="Unknown keys"):
+        load_app_config(_set(cfg, "data.common.merge_rare_classes", {"min": 10}))

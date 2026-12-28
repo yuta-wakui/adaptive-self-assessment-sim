@@ -39,6 +39,15 @@ def cfg(tmp_path):
     return out
 
 
+def _use_rows_of(cfg, tmp_path, mode, n):
+    data = cfg["data"][mode]
+    df = pd.read_csv(data["input_path"])
+    df = df if n is None else pd.concat([df[df[data["current_overall_col"]] == 1],
+                                         df[df[data["current_overall_col"]] != 1]]).head(n)
+    data["input_path"] = str(tmp_path / f"{mode}.csv")
+    df.to_csv(data["input_path"], index=False)
+
+
 def _use_rows(cfg, tmp_path, n):
     data = cfg["data"]["ssa"]
     df = pd.read_csv(data["input_path"]).head(n)
@@ -70,6 +79,42 @@ def test_rows_with_missing_used_values_are_removed_before_the_splits(cfg, tmp_pa
     folds = run_cross_validation(experiment, cfg).folds
     assert (folds["num_rows_loaded"] == 30).all()
     assert (folds["num_rows_removed_missing"] == 1).all()
+
+
+@pytest.mark.parametrize("method", ["kfold", "loo"])
+def test_rare_classes_are_merged_before_the_splits(cfg, tmp_path, method):
+    # The sample DSA data contain one overall score class (1) with two respondents.
+    cfg["mode"] = "dsa"
+    data = cfg["data"]["dsa"]
+    _use_rows_of(cfg, tmp_path, "dsa", 40 if method == "loo" else None)
+    raw = pd.read_csv(data["input_path"])
+    rare = raw[data["current_overall_col"]].value_counts().idxmin()
+    assert raw[data["current_overall_col"]].value_counts().min() < 3
+    cfg["data"]["common"]["merge_rare_classes"] = {"min_count": 3}
+    cfg["cv"]["method"] = method
+
+    experiment = load_experiment(cfg)
+    target = experiment.df[data["current_overall_col"]]
+    assert rare not in set(target)
+    assert experiment.class_merge["merged_classes"] == {int(rare): int(rare) + 1}
+    assert (target == raw[data["current_overall_col"]].replace({rare: rare + 1})).all()
+    # Past scores are input features and keep their original classes.
+    assert experiment.df[data["past_overall_col"]].equals(raw[data["past_overall_col"]])
+
+    result = run_cross_validation(experiment, cfg)
+    assert rare not in set(result.logs["actual_ra"])
+    assert (result.folds["merged_classes"] == json.dumps({str(rare): int(rare) + 1})).all()
+    counts = json.loads(result.folds["class_counts_before_merge"].iloc[0])
+    assert counts == {str(k): int(v) for k, v in
+                      raw[data["current_overall_col"]].value_counts().sort_index().items()}
+
+
+def test_results_have_no_merge_columns_when_merging_is_disabled(cfg, tmp_path):
+    _use_rows(cfg, tmp_path, 20)
+    experiment = load_experiment(cfg)
+    assert experiment.class_merge == {}
+    folds = run_cross_validation(experiment, cfg).folds
+    assert "merged_classes" not in folds and "class_counts_before_merge" not in folds
 
 
 def test_splits_depend_only_on_data_and_cv_settings(cfg):
@@ -304,6 +349,7 @@ def test_threshold_table_reports_only_the_ri_grid(cfg, tmp_path):
     ("data.common.id_col", "other"),
     ("data.common.ignore_items", []),
     ("data.common.min_class_ratio", 0.1),
+    ("data.common.merge_rare_classes", {"min_count": 3}),
     ("cv.method", "loo"),
     ("cv.folds", 3),
     ("cv.stratified", False),

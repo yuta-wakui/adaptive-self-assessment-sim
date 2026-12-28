@@ -5,6 +5,13 @@ when the data are loaded, before the cross-validation splits. Whether a row is
 removed depends only on that row, so no information is shared between
 training and test data.
 
+Rare classes of the overall score to predict can be merged into an adjacent
+class when the data are loaded, before the splits. The merge is decided once
+from the class sizes of all loaded rows and fixes the classes to predict for
+every fold; it is a definition of the prediction target, not a statistic
+fitted to the training data. Past DSA scores are input features and are
+never merged.
+
 Classes below the configured minimum class proportion are excluded
 from the target classes. They are identified using only the training
 data of each fold and removed from it. Test respondents in excluded
@@ -15,7 +22,7 @@ Copyright (c) 2026 Yuta Wakui
 Licensed under the MIT License.
 """
 
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -65,6 +72,102 @@ def remove_missing_rows(
         if pd.api.types.is_float_dtype(values) and (values % 1 == 0).all():
             out[col] = values.astype("int64")
     return out, removed
+
+
+def _plain(value: Any) -> Any:
+    """Return a class label as a plain Python number, for logging and JSON."""
+    value = value.item() if hasattr(value, "item") else value
+    return int(value) if isinstance(value, float) and value.is_integer() else value
+
+
+def _merge_target(classes: List[Any], sizes: Dict[Any, int], rare: Any) -> Any:
+    """Return the adjacent class that a rare class is merged into.
+
+    An edge class goes to its only neighbour. A middle class goes to the
+    smaller neighbour; if both are the same size, to the neighbour closer to
+    the centre of the current range of classes, and to the lower one if they
+    are equally close.
+    """
+    i = classes.index(rare)
+    if i == 0:
+        return classes[1]
+    if i == len(classes) - 1:
+        return classes[-2]
+    lower, upper = classes[i - 1], classes[i + 1]
+    if sizes[lower] != sizes[upper]:
+        return lower if sizes[lower] < sizes[upper] else upper
+    centre = (classes[0] + classes[-1]) / 2
+    return lower if abs(lower - centre) <= abs(upper - centre) else upper
+
+
+def merge_rare_classes(
+    df: pd.DataFrame,
+    target_col: str,
+    min_count: Optional[int],
+) -> Tuple[pd.DataFrame, Dict[str, Any]]:
+    """Merge overall score classes with fewer than min_count rows into a neighbour.
+
+    The classes are ordinal. While a class has fewer than min_count rows, the
+    smallest such class (the lowest one if several are equally small) is merged
+    into an adjacent class chosen by _merge_target, and the merged rows take the
+    label of that class. Merging repeats, so a class can absorb a merged class
+    and then be merged itself. The decision uses the class sizes of all rows
+    passed in, once, before the cross-validation splits.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        Loaded data after missing-value removal. It is not modified.
+    target_col : str
+        Overall score to predict. Past DSA scores are not merged.
+    min_count : Optional[int]
+        Minimum number of rows required to keep a class. None disables the step.
+
+    Returns
+    -------
+    pd.DataFrame
+        Data with the merged labels, in the original row order.
+    Dict[str, Any]
+        Class sizes before and after merging and the original classes that
+        were merged with the class they now belong to; empty if disabled.
+
+    Raises
+    ------
+    ValueError
+        If merging would leave fewer than two classes.
+    """
+    if min_count is None:
+        return df, {}
+
+    counts = df[target_col].value_counts()
+    sizes = {_plain(c): int(n) for c, n in counts.items()}
+    before = dict(sorted(sizes.items()))
+    mapping = {c: c for c in before}
+    while True:
+        classes = sorted(sizes)
+        rare = [c for c in classes if sizes[c] < min_count]
+        if not rare:
+            break
+        if len(classes) <= 2:
+            raise ValueError(
+                f"Merging overall score classes with fewer than {min_count} rows in "
+                f"'{target_col}' would leave fewer than two classes "
+                f"(class sizes: {before})."
+            )
+        merged = min(rare, key=lambda c: (sizes[c], c))
+        target = _merge_target(classes, sizes, merged)
+        sizes[target] += sizes.pop(merged)
+        mapping = {c: target if m == merged else m for c, m in mapping.items()}
+
+    out = df.copy()
+    out[target_col] = df[target_col].map(lambda v: mapping[_plain(v)]).astype(
+        df[target_col].dtype
+    )
+    return out, {
+        "class_counts_before_merge": before,
+        "class_counts_after_merge": dict(sorted(sizes.items())),
+        "merged_classes": {c: m for c, m in mapping.items() if c != m},
+    }
 
 
 def remove_rare_classes(

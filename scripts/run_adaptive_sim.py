@@ -116,6 +116,13 @@ def run_simulations(
             f"{experiment.num_rows_loaded} rows with missing values "
             f"(IDs: {experiment.removed_missing_ids})"
         )
+    if experiment.class_merge:
+        merge = experiment.class_merge
+        print(
+            f"Merged rare overall score classes {merge['merged_classes']} "
+            f"(class sizes {merge['class_counts_before_merge']} -> "
+            f"{merge['class_counts_after_merge']})"
+        )
 
     print(f"\n==== {mode.upper()}: {skill_name} ====")
     print(f"csv: {experiment.input_path}")

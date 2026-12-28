@@ -224,6 +224,7 @@ cv:
 | | `id_col` | string | Respondent identifier column |
 | | `ignore_items` | list[string] | Optional columns removed from the input data |
 | | `min_class_ratio` | float or null | Minimum proportion of a current overall assessment class in the training data |
+| | `merge_rare_classes.min_count` | int | Optional. Minimum number of respondents of a current overall assessment class; smaller classes are merged into an adjacent class |
 | `data.ssa` | `input_path` | string | Path to the SSA CSV |
 | | `overall_col` | string | Ground-truth overall assessment column |
 | | `item_cols` | list[string] | Current checklist item columns |
@@ -302,6 +303,30 @@ data:
 ```
 
 If fewer than two overall assessment classes remain in a fold's training data, the simulation stops with an error.
+
+### Merging rare overall assessment classes
+
+Instead of excluding them, small current overall assessment classes can be merged into an adjacent class. Merging is disabled unless it is configured:
+
+```yaml
+data:
+  common:
+    merge_rare_classes:
+      min_count: 10
+```
+
+The following rules apply:
+
+- Merging is decided once when the data are loaded, after rows with missing values are removed and before the cross-validation splits. It uses only the number of respondents in each class of all loaded rows, so every fold predicts the same classes.
+- While a class has fewer than `min_count` respondents, the smallest such class (the lowest if several are equally small) is merged, and merging repeats until every class is large enough.
+- A class at either end of the scale is merged into its inner neighbour.
+- A class in the middle is merged into the smaller of its two neighbours. If both neighbours have the same size, it goes to the neighbour closer to the centre of the current range of classes, and to the lower neighbour if both are equally close.
+- Merged respondents take the value of the class they are merged into.
+- Previous DSA assessment classes are input features and are never merged.
+- If merging would leave fewer than two classes, the simulation stops with an error.
+- Rare-class removal (`min_class_ratio`) still applies after merging.
+
+When merging is enabled, the results record `merged_classes` (for example `{"1": 2}`, or `{}` if no class was merged) and `class_counts_before_merge` as JSON strings.
 
 Individual folds may contain no evaluated test respondents. However, if no evaluated respondents remain across all folds, the experiment stops with an error.
 

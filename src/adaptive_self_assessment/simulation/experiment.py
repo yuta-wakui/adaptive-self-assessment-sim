@@ -42,7 +42,10 @@ from adaptive_self_assessment.simulation.non_adaptive_dsa import (
 from adaptive_self_assessment.simulation.non_adaptive_ssa import (
     run_non_adaptive_ssa_simulation,
 )
-from adaptive_self_assessment.simulation.preprocessing import remove_missing_rows
+from adaptive_self_assessment.simulation.preprocessing import (
+    merge_rare_classes,
+    remove_missing_rows,
+)
 
 # Libraries that can affect numerical results.
 RECORDED_PACKAGES = ("numpy", "pandas", "scikit-learn", "scipy")
@@ -62,7 +65,8 @@ class Experiment:
         Path to the assessment data.
     df : pd.DataFrame
         Assessment data without the ignored columns and without rows that have
-        a missing value in a used column.
+        a missing value in a used column, with rare overall score classes merged
+        if configured.
     dropped_cols : List[str]
         Ignored columns removed from the data.
     num_rows_loaded : int
@@ -73,6 +77,9 @@ class Experiment:
         Number of current checklist items.
     splits : List[Tuple[np.ndarray, np.ndarray]]
         Training and test row positions of each fold.
+    class_merge : Dict[str, Any]
+        Class sizes before and after merging rare overall score classes and the
+        merged classes, from merge_rare_classes; empty if merging is disabled.
     """
 
     app: AppConfig
@@ -84,6 +91,7 @@ class Experiment:
     removed_missing_ids: List[Any]
     num_items: int
     splits: List[Tuple[np.ndarray, np.ndarray]]
+    class_merge: Dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -146,6 +154,9 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
     Rows with a missing value in any used column (the respondent ID, the
     overall scores and the checklist items of the mode) are removed before the
     splits. Ignored columns are dropped first, so they never remove a row.
+    Rare classes of the overall score to predict are then merged into an
+    adjacent class if data.common.merge_rare_classes is set, also before the
+    splits, so every fold predicts the same classes.
 
     Raises
     ------
@@ -184,6 +195,7 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
         raise ValueError(f"Label column '{overall_col}' not found in {input_path}")
     num_rows_loaded = len(df)
     df, removed = remove_missing_rows(df, used_cols)
+    df, class_merge = merge_rare_classes(df, overall_col, app.common_data.merge_min_count)
 
     cv = app.cv
     y = None
@@ -205,6 +217,7 @@ def load_experiment(cfg: Dict[str, Any]) -> Experiment:
         removed_missing_ids=removed[id_col].tolist(),
         num_items=len(item_cols),
         splits=list(splitter.split(df, y)),
+        class_merge=class_merge,
     )
 
 
@@ -237,6 +250,9 @@ def validate_condition(experiment: Experiment, cfg: Dict[str, Any]) -> None:
         ),
         "data.common.min_class_ratio": (
             app.common_data.min_class_ratio, base.common_data.min_class_ratio
+        ),
+        "data.common.merge_rare_classes": (
+            app.common_data.merge_min_count, base.common_data.merge_min_count
         ),
         "cv": (app.cv, base.cv),
     }
@@ -304,6 +320,7 @@ def run_cross_validation(
             "csv_path": experiment.input_path,
             "num_rows_loaded": experiment.num_rows_loaded,
             "num_rows_removed_missing": len(experiment.removed_missing_ids),
+            **merge_columns(experiment),
         })
         all_logs.append(logs)
 
@@ -311,6 +328,24 @@ def run_cross_validation(
         warnings.simplefilter("ignore", FutureWarning)
         logs_df = pd.concat(all_logs, ignore_index=True)
     return CVResult(folds=pd.DataFrame(fold_results), logs=logs_df)
+
+
+def merge_columns(experiment: Experiment) -> Dict[str, Any]:
+    """Return the class merge as JSON result columns, or {} if merging is disabled.
+
+    merged_classes maps each merged original class to the class it now belongs
+    to ("{}" if no class was rare); class_counts_before_merge gives the class
+    sizes of the loaded rows.
+    """
+    merge = experiment.class_merge
+    if not merge:
+        return {}
+    return {
+        "merged_classes": json.dumps({str(k): v for k, v in merge["merged_classes"].items()}),
+        "class_counts_before_merge": json.dumps(
+            {str(k): v for k, v in merge["class_counts_before_merge"].items()}
+        ),
+    }
 
 
 def summarize_metrics(experiment: Experiment, result: CVResult) -> Dict[str, Any]:
