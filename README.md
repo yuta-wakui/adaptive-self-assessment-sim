@@ -626,6 +626,59 @@ where $M$ denotes the corresponding evaluation metric for the same skill and see
 
 The summary procedure validates that the required conditions and metric columns are present, that strategy records are not duplicated, and that metric values are finite or missing.
 
+### Run a full experiment grid
+
+Use `scripts/run_experiment_grid.py` to run every combination of mode, skill configuration, random seed, RC threshold and strategy in one resumable run:
+
+```bash
+python scripts/run_experiment_grid.py \
+  --modes ssa dsa \
+  --configs configs/soft_skills/0[1-8]_*.yaml \
+  --cv ssa=kfold:5 dsa=loo \
+  --rc 0.70 0.80 0.90 \
+  --seeds 42 43 44 45 46 \
+  --include_baseline \
+  --jobs 1
+```
+
+| Option | Description |
+|---|---|
+| `--modes` | Modes to run (`ssa`, `dsa` or both); required |
+| `--configs` | Skill configuration files (default: `configs/soft_skills/*.yaml`) |
+| `--strategies` | Strategies to compare (default: all implemented strategies) |
+| `--seeds` | Values replacing `cv.random_seed` (default: the configured seed) |
+| `--rc` | Values replacing `thresholds.RC` (default: the configured RC) |
+| `--cv` | CV per mode, replacing `cv.method` and `cv.folds`: `MODE=loo` or `MODE=kfold:FOLDS` (default: the configured CV) |
+| `--include_baseline` | Also evaluate the full-item baseline |
+| `--jobs` | Number of parallel processes (default 1) |
+| `--outdir` | Base output directory (default: `outputs/results/experiment_grid`) |
+| `--resume RUN_DIR` | Resume an interrupted run |
+
+Each evaluation is the same as in `cmp_strategies.py`: only the strategy, seed, RC and CV settings replace those of the configuration. The full-item baseline does not depend on RC, so it is evaluated once per mode, skill and seed and compared with the strategies at every RC value. RI is not varied, because it affects only the metrics over the confidence threshold; they can be recomputed from the respondent-level logs.
+
+Outputs are saved in a timestamped run directory:
+
+```text
+outputs/results/experiment_grid/<timestamp>/
+├── run_spec.json          # settings, config file hashes and code revision
+├── input_sha256.json      # hashes of the input data
+├── configs/               # configuration of each mode and skill, with the CV override
+├── tasks/                 # one result file per finished evaluation
+├── logs/<mode>/user_logs_strategies/seed<seed>/<rc label>/
+├── results.csv            # one row per mode, skill, seed, RC and strategy
+└── seed_summary_*.csv     # the tables of cmp_strategies.py, with an "rc" column
+```
+
+The `rc` column is empty for the baseline. Its logs are saved under `baseline/`, and those of the strategies under `rc<value>/`, such as `rc0.8/`. The seed summaries are written when every evaluation has finished.
+
+Each result is saved as soon as its evaluation finishes. If a run is interrupted, resume it with the settings it was started with:
+
+```bash
+python scripts/run_experiment_grid.py --resume outputs/results/experiment_grid/<timestamp>
+```
+
+Only unfinished evaluations are run. `--jobs` may be changed when resuming; other settings may not. The run is refused if a configuration file, the input data, the code revision, uncommitted code changes or the package versions differ from those at the start.
+
 ### Compare confidence thresholds
 
 Use `scripts/cmp_thresholds.py` to compare confidence thresholds specified in `thresholds.rc_grid` and `thresholds.ri_grid`.
