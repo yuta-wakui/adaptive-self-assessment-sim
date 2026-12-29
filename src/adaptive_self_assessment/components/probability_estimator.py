@@ -14,6 +14,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+from adaptive_self_assessment.components.sklearn_compat import logistic_regression_kwargs
+
 
 @dataclass(frozen=True)
 class _TargetModel:
@@ -223,7 +225,9 @@ class MaskedProbabilityEstimator:
                 y_aug = np.tile(y, len(masks))
                 estimator = Pipeline([
                     ("scaler", StandardScaler()),
-                    ("clf", LogisticRegression(**params, random_state=seed)),
+                    ("clf", LogisticRegression(
+                        **logistic_regression_kwargs(params), random_state=seed
+                    )),
                 ])
                 
                 # Preserve the total sample weight of the original training data.
