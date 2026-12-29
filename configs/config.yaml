@@ -10,6 +10,10 @@ data:
       - "past_reflection_length"
       - "current_reflection_length"
     min_class_ratio: 0.025
+    # Merge current overall score classes with fewer respondents than min_count
+    # into an adjacent class before the CV splits (disabled when omitted).
+    # merge_rare_classes:
+    #   min_count: 10
 
   ssa:
     input_path: "data/sample/ssa/ssa_data_sample.csv"
