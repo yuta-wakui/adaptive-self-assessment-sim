@@ -15,6 +15,7 @@ import yaml
 from sklearn.metrics import f1_score
 
 from adaptive_self_assessment.components import predictor
+from adaptive_self_assessment.components.sklearn_compat import logistic_regression_kwargs
 from adaptive_self_assessment.simulation.experiment import (
     load_experiment,
     run_cross_validation,
@@ -320,11 +321,18 @@ def test_recorded_model_parameters_are_those_of_the_fitted_models(cfg, tmp_path,
     for column, model_type in (("item_params", "logistic_regression"),
                                ("overall_params", "random_forest")):
         recorded = {json.dumps(json.loads(v), sort_keys=True) for v in table[column]}
+        # C is recorded as configured and passed as alpha = 1 / C where supported.
+        expected = {
+            json.dumps(logistic_regression_kwargs(json.loads(v)) if model_type == "logistic_regression"
+                       else json.loads(v), sort_keys=True)
+            for v in recorded
+        }
+        keys = json.loads(next(iter(expected)))
         fitted = {
-            json.dumps({k: params[k] for k in json.loads(next(iter(recorded)))}, sort_keys=True)
+            json.dumps({k: params[k] for k in keys}, sort_keys=True)
             for params in built[model_type]
         }
-        assert fitted == recorded
+        assert fitted == expected
 
 
 def test_threshold_table_reports_only_the_ri_grid(cfg, tmp_path):

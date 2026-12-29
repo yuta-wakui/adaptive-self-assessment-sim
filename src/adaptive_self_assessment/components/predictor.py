@@ -18,6 +18,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from adaptive_self_assessment.components.model_store import CacheKey, ModelStore
+from adaptive_self_assessment.components.sklearn_compat import logistic_regression_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +129,7 @@ def _build_model(model_name: str, params: Dict[str, Any], random_state: int = 42
     """
     clf_params = estimator_params(model_name, params, random_state)
     if model_name == "logistic_regression":
-        clf = LogisticRegression(**clf_params)
+        clf = LogisticRegression(**logistic_regression_kwargs(clf_params))
         return Pipeline([("scaler", StandardScaler()), ("clf", clf)])
     clf = RandomForestClassifier(**clf_params)
     return Pipeline([("clf", clf)])

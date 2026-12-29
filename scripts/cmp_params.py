@@ -70,7 +70,8 @@ def compare_params(
     item_params and overall_params record, as JSON, the parameters passed to the
     estimators: the fixed settings of the predictor, overridden by the configured
     params, overridden by the grid values. Defaults inside scikit-learn are not
-    included.
+    included. C of logistic regression is recorded as configured; scikit-learn
+    1.10 and later receive it as alpha = 1 / C, which gives the same model.
 
     Parameters
     ----------
