@@ -52,5 +52,8 @@ notebooks/*
 # Experiment outputs
 outputs/
 
+# Results received from runs on real data (never commit)
+realdata/
+
 # Local documentation
 docs/
