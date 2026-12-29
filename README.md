@@ -85,6 +85,13 @@ python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
+To reproduce the experiments with the exact package versions they were run with, install from `requirements-lock.txt` instead. It was generated with Python 3.14.3 and also includes pytest and ipykernel (for the notebook):
+
+```bash
+python -m pip install -r requirements-lock.txt
+python -m pip install --no-deps -e .
+```
+
 ## Assessment modes
 
 The framework supports two assessment modes.
