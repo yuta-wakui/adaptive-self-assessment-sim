@@ -270,9 +270,9 @@ def test_scripts_report_runs_without_evaluated_respondents(
         elif script == "run_non_adaptive_sim":
             module.run_non_adaptive_simulations(str(path), "ssa")
         elif script == "cmp_thresholds":
-            module.compare_thresholds(cfg, output_dir=str(tmp_path / "out"))
+            module.compare_thresholds(cfg, output_dir=str(tmp_path / "results"))
         else:
-            module.compare_params(cfg, output_dir=str(tmp_path / "out"))
+            module.compare_params(cfg, output_dir=str(tmp_path / "results"))
     assert not list((tmp_path / "logs").rglob("*.csv"))
     assert not list((tmp_path / "results").rglob("*.csv"))
 
