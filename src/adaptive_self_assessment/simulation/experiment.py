@@ -503,13 +503,16 @@ def reserve_run_id(parents: Iterable[str]) -> str:
         Run ID, the name of the created directories.
     """
     parents = list(dict.fromkeys(parents))
+    # Create the parents outside the retry loop: a parent that exists as a file
+    # raises FileExistsError, which must not be taken for a run ID clash.
+    for parent in parents:
+        os.makedirs(parent, exist_ok=True)
     base = datetime.now().strftime("%Y%m%d_%H%M%S")
     for n in count(1):
         run_id = base if n == 1 else f"{base}_{n}"
         created: List[str] = []
         try:
             for parent in parents:
-                os.makedirs(parent, exist_ok=True)
                 path = os.path.join(parent, run_id)
                 os.mkdir(path)
                 created.append(path)

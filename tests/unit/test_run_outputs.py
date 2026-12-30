@@ -54,3 +54,11 @@ def test_run_config_paths_cover_the_environment_file(tmp_path):
     assert run_config_paths(str(tmp_path), "a_config.yaml") == [
         str(tmp_path / "a_config.yaml"), str(tmp_path / "a_config_environment.json"),
     ]
+
+
+def test_a_parent_that_is_a_file_raises_instead_of_retrying(tmp_path, frozen_clock):
+    parent = tmp_path / "results.csv"
+    parent.write_text("not a directory")
+    with pytest.raises(FileExistsError):
+        reserve_run_id([tmp_path / "logs", parent])
+    assert parent.read_text() == "not a directory"
