@@ -265,3 +265,10 @@ def test_predict_overall_dsa():
 
     assert pred in [1, 2, 3, 4]
     assert 0.0 <= confidence <= 1.0
+
+
+@pytest.mark.parametrize("kind", ["item_model", "overall_model"])
+def test_an_empty_model_section_uses_the_default_model(kind):
+    # "model:" with every child commented out loads as None.
+    model_type, params = predictor._get_model_config({"model": None}, kind)
+    assert (model_type, params) == ("logistic_regression", {})

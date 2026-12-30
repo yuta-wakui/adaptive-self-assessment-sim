@@ -69,7 +69,7 @@ def _get_model_config(cfg: Dict[str, Any], kind: str) -> Tuple[str, Dict[str, An
     if kind not in ["item_model", "overall_model"]:
         raise ValueError(f"Unsupported model kind: {kind}")
 
-    model_cfg = cfg.get("model", {})
+    model_cfg = cfg.get("model") or {}  # an empty "model:" key loads as None
     sub_cfg = model_cfg.get(kind, {}) or {}
 
     model_type = str(sub_cfg.get("type", "logistic_regression")) # if not specified, default to logistic_regression
