@@ -677,7 +677,7 @@ Each result is saved as soon as its evaluation finishes. If a run is interrupted
 python scripts/run_experiment_grid.py --resume outputs/results/experiment_grid/<timestamp>
 ```
 
-Only unfinished evaluations are run. `--jobs` may be changed when resuming; other settings may not. The run is refused if a configuration file, the input data, the code revision, uncommitted code changes or the package versions differ from those at the start.
+Only unfinished evaluations are run. `--jobs` may be changed when resuming; other settings may not. The run is refused if a configuration file, the input data, the code revision, the uncommitted changes to `src/` or `scripts/` (compared by a hash of their content) or the package versions differ from those at the start.
 
 ### Compare confidence thresholds
 
