@@ -175,3 +175,54 @@ def test_duplicate_rc_values_are_rejected(tmp_path):
     result = _run("--configs", _config(tmp_path, "a"), "--outdir", str(tmp_path / "o"),
                   "--modes", "ssa", "--rc", "0.8", "0.8", check=False)
     assert result.returncode != 0 and "RC values must be distinct" in result.stderr
+
+
+def _git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def test_code_changes_hash_follows_the_content_of_uncommitted_code(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "a.py").write_text("x = 1\n")
+    (repo / "docs.md").write_text("notes\n")
+    _git(repo, "init", "-q")
+    _git(repo, "add", ".")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "commit", "-q", "-m", "init")
+    assert grid.code_changes_sha256(repo) is None
+
+    (repo / "docs.md").write_text("other notes\n")
+    assert grid.code_changes_sha256(repo) is None
+
+    (repo / "src" / "a.py").write_text("x = 2\n")
+    first = grid.code_changes_sha256(repo)
+    assert first is not None and grid.code_changes_sha256(repo) == first
+    (repo / "src" / "a.py").write_text("x = 3\n")
+    edited = grid.code_changes_sha256(repo)
+    assert edited not in (None, first)
+
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "new.py").write_text("y = 1\n")
+    untracked = grid.code_changes_sha256(repo)
+    assert untracked != edited
+    (repo / "scripts" / "new.py").write_text("y = 2\n")
+    assert grid.code_changes_sha256(repo) != untracked
+
+    assert grid.code_changes_sha256(tmp_path / "not_a_repo") is None
+
+
+def test_resume_refuses_code_edited_after_the_start(tmp_path):
+    config = _config(tmp_path, "a")
+    _run("--configs", config, "--outdir", str(tmp_path / "out"), "--modes", "ssa",
+         "--strategies", "random", "--cv", "ssa=kfold:2")
+    (run_dir,) = (tmp_path / "out").iterdir()
+    spec_path = run_dir / "run_spec.json"
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    assert "code_changes_sha256" in spec["environment"]
+    # Stand in for an edit made between the start and the resume.
+    spec["environment"]["code_changes_sha256"] = "0" * 64
+    spec_path.write_text(json.dumps(spec), encoding="utf-8")
+    result = _run("--resume", str(run_dir), check=False)
+    assert result.returncode != 0
+    assert "code_changes_sha256 differs" in result.stderr

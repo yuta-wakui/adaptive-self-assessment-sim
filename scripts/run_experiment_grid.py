@@ -15,6 +15,7 @@ import glob
 import hashlib
 import json
 import os
+import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
@@ -105,6 +106,39 @@ def _sha256(path: str) -> str:
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def code_changes_sha256(root: Path = Path(__file__).resolve().parent.parent) -> Optional[str]:
+    """Return a SHA-256 of the uncommitted changes to src and scripts.
+
+    The hash covers the diff of tracked files against HEAD and the content of
+    untracked, not ignored files, so a resumed run can tell whether the code was
+    edited again after the run started. It is None if there are no changes or
+    root is not a Git checkout.
+    """
+    def git(*args: str) -> bytes:
+        return subprocess.run(
+            ["git", "-C", str(root), *args], capture_output=True, check=True,
+        ).stdout
+
+    try:
+        diff = git("diff", "HEAD", "--binary", "--no-color", "--no-ext-diff",
+                   "--", "src", "scripts")
+        untracked = sorted(git("ls-files", "--others", "--exclude-standard", "-z",
+                               "--", "src", "scripts").split(b"\0"))
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    untracked = [p for p in untracked if p]
+    if not diff and not untracked:
+        return None
+    digest = hashlib.sha256(diff)
+    for path in untracked:
+        digest.update(b"\0" + path + b"\0" + _sha256(str(root / os.fsdecode(path))).encode())
+    return digest.hexdigest()
+
+
+def _run_environment() -> Dict[str, Any]:
+    return {**_environment(), "code_changes_sha256": code_changes_sha256()}
 
 
 def build_spec(args: argparse.Namespace) -> Dict[str, Any]:
@@ -263,7 +297,7 @@ def start_or_resume(args: argparse.Namespace) -> Tuple[str, Dict[str, Any]]:
     if args.resume is None:
         spec = build_spec(args)
         run_dir = os.path.join(args.outdir, reserve_run_id([args.outdir]))
-        spec["environment"] = _environment()
+        spec["environment"] = _run_environment()
         _write_json(os.path.join(run_dir, SPEC_FILE), spec)
         return run_dir, spec
 
@@ -281,9 +315,11 @@ def start_or_resume(args: argparse.Namespace) -> Tuple[str, Dict[str, Any]]:
     for entry in spec["configs"]:
         if _sha256(entry["path"]) != entry["sha256"]:
             raise ValueError(f"Config changed since the run started: {entry['path']}")
-    environment = _environment()
-    for name in ("git_commit", "git_uncommitted_code_changes", "packages"):
-        if environment[name] != spec["environment"][name]:
+    environment = _run_environment()
+    for name in ("git_commit", "git_uncommitted_code_changes", "code_changes_sha256",
+                 "packages"):
+        # Runs saved before code_changes_sha256 was recorded match a clean tree only.
+        if environment[name] != spec["environment"].get(name):
             raise ValueError(f"{name} differs from the run's: cannot resume.")
     if args.jobs is not None:
         spec = {**spec, "jobs": int(args.jobs)}
